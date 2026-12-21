@@ -39,7 +39,7 @@ jobs:
         env:
           JWT_SECRET: ci-secret
           ADMIN_PASSWORD: CiAdmin@2026
-        run: pytest backend/tests ml/tests -p no:cacheprovider --cov=backend/app --cov=ml/src --cov-report=xml --cov-report=term
+        run: pytest -rP backend/tests ml/tests -p no:cacheprovider --cov=backend/app --cov=ml/src --cov-report=xml --cov-report=term
       - name: Upload coverage
         uses: actions/upload-artifact@v4
         with:

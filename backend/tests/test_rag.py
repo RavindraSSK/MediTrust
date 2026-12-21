@@ -191,3 +191,59 @@ def test_rag_endpoints_require_auth_and_expose_sources(client, doctor_token):
     assert status["enabled"] and status["passages"] > 30 and status["llm_enabled"] is False
     search = client.get("/rag/search?q=left+ventricular+hypertrophy&k=2", headers=auth_header(doctor_token)).json()
     assert search["results"][0]["doc_id"] == "resting-ecg-lvh-st-t"
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("First claim lacks support. Another statement [S1].", "citation_per_sentence"),
+        ("Changed score 86% [S1].", "risk_percent_consistent"),
+        ("Changed score 89 percent [S1].", "risk_percent_consistent"),
+        ("Low risk [S1].", "risk_band_consistent"),
+        ("Risk band is medium [S1].", "risk_band_consistent"),
+        ("Administer treatment [S1].", "no_directive"),
+        ("Additional source [unknown] [S1].", "citation_format"),
+        ("Astronomy and telescopes [S1].", "source_terms_overlap"),
+    ],
+)
+def test_fallback_on_failed_sentence_check(retriever, text, expected):
+    service = ClinicalContextService(retriever, llm=_FakeLLM(text))
+    out = service.build({"ca": 2}, 0.873, "High", "Review", [{"feature": "ca"}])
+    assert expected in out["guardrails"]["failed_checks"]
+    assert out["mode"] == "template" and text not in out["narrative"]
+    assert out["model_output"]["risk_probability"] == 0.873
+
+
+def test_unavailable_writer_preserves_citations(retriever):
+    class Offline(_FakeLLM):
+        def generate(self, *args, **kwargs):
+            raise TimeoutError
+
+    out = ClinicalContextService(retriever, llm=Offline(None)).build(
+        {"ca": 2}, 0.873, "High", "Review", [{"feature": "ca"}]
+    )
+    assert out["quality"]["linked_drivers"] == 1
+    assert out["quality"]["verification"] == "extractive"
+    assert out["guardrails"]["passed"] is False
+    assert out["quality"]["cited_sources"] == len(out["citations"]) > 0
+
+
+def test_no_passage_does_not_invent_evidence(retriever, monkeypatch):
+    monkeypatch.setattr(retriever, "search", lambda *args, **kwargs: [])
+    out = ClinicalContextService(retriever, llm=_FakeLLM("Ignored [S1].")).build(
+        {"ca": 2}, 0.873, "High", "Review", [{"feature": "ca"}]
+    )
+    assert not out["evidence"] and not out["citations"]
+    assert out["quality"]["missing_features"] == ["ca"]
+    assert out["quality"]["verification"] == "unavailable"
+    assert out["mode"] == "template" and "[S" not in out["narrative"]
+
+
+def test_citation_budget_includes_context_and_methods(retriever):
+    payload = {"ca": 2, "thal": 7, "trestbps": 156, "chol": 220}
+    out = ClinicalContextService(retriever, top_k=3).build(
+        payload, 0.873, "High", "Review", [{"feature": key} for key in payload]
+    )
+    assert len(out["citations"]) == 3
+    assert out["quality"]["drivers"] == 4
+    assert out["quality"]["missing_features"] == ["chol"]

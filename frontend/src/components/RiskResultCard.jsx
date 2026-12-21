@@ -47,6 +47,10 @@ export default function RiskResultCard({ result, role, dashboardPath, onDownload
   const riskLevel = result.risk_level || "-";
   const score = result.risk_probability == null ? NaN : Number(result.risk_probability);
   const pct = Number.isFinite(score) ? Math.min(100, Math.max(0, Math.round(score * 100))) : 0;
+  const thresholds = [result.thresholds?.rule_out, result.thresholds?.rule_in];
+  const valid = Number.isFinite(score) && thresholds.every(Number.isFinite)
+    && thresholds[0] > 0 && thresholds[0] < thresholds[1] && thresholds[1] < 1;
+  const distance = valid ? Math.min(...thresholds.map(t => Math.abs(score - t))) * 100 : null;
   const barClass = riskLevel === "High" ? "high" : riskLevel === "Medium" ? "medium" : "low";
   const badgeText = riskLevel === "High" ? "Needs attention" : riskLevel === "Medium" ? "Priority review" : riskLevel === "Low" ? "Low band" : "Band unavailable";
 
@@ -76,13 +80,17 @@ export default function RiskResultCard({ result, role, dashboardPath, onDownload
         </div>
         <div id="note" className="risk-note">
           {result.triage_recommendation || "No triage recommendation was returned."}
-          {result.thresholds ? (
-            <span className="hint" style={{ display: "block", marginTop: 6 }}>
-              Probability of coronary artery disease. Bands: Low &lt; {Math.round(result.thresholds.rule_out * 100)}%, High
-              &ge; {Math.round(result.thresholds.rule_in * 100)}% ({result.model_name || "model"}
-              {result.model_version ? ` v${result.model_version}` : ""}).
-            </span>
-          ) : null}
+          <div className="mt-limitations" style={{ background: "#eff5fc", color: "#203d61", padding: 16, borderRadius: 12, marginTop: 12 }}>
+            <strong>How to read this estimate</strong>
+            {valid && <p>
+              The model assigns the low band below {Number((thresholds[0]*100).toFixed(3))}%
+              {" "}and the high band from {Number((thresholds[1]*100).toFixed(3))}%.
+              {" "}The unrounded score is {distance > 0 && distance < 0.01 ? "less than 0.01" : distance.toFixed(2)} percentage points from the nearest cutoff.
+            </p>}
+            <p>Distance to a cutoff describes band sensitivity. It does not measure confidence.
+              No individual confidence interval is available. This prototype has no validation for clinical use.</p>
+            <small>{result.model_name || "Model"} {result.model_version}</small>
+          </div>
         </div>
         <div id="workflowNotice" className="workflow-notice">
           <WorkflowNotice role={role} riskLevel={riskLevel} />
