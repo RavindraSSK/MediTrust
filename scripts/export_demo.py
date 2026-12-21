@@ -69,7 +69,6 @@ def main():
     from app.rag import get_clinical_context_service
     from app.risk import risk_level_from_probability as classify
 
-    np.random.seed(42)
     loaded = model_service.ensure_loaded()
     if loaded.version != VERSION or loaded.explainer is None:
         raise ValueError("Unexpected model version or unavailable SHAP explainer")
@@ -84,6 +83,8 @@ def main():
         band, message = classify(score)
         if band.lower() != key or not 0 <= score <= 1:
             raise ValueError(f"Unexpected prediction for {key}")
+        # PermutationExplainer initialization can reseed NumPy. Pin the draws per case after loading.
+        np.random.seed(42)
         top, features, baseline, _ = model_service.explain(inputs, band)
         if len(features) != 13 or {f["feature"] for f in features} != set(inputs):
             raise ValueError(f"Incomplete SHAP explanation for {key}")
