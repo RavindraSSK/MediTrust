@@ -283,22 +283,25 @@ class ClinicalContextService:
             return {"passed": False, "checks": {"non_empty": False}, "failed_checks": ["non_empty"]}
 
         text = candidate.strip()
+        if len(text) > MAX_NARRATIVE_CHARS:
+            return {"passed": False, "checks": {"length_ok": False}, "failed_checks": ["length_ok"]}
         checks["non_empty"] = True
-        checks["length_ok"] = len(text) <= MAX_NARRATIVE_CHARS
+        checks["length_ok"] = True
 
         cited = {f"S{m}" for m in CITATION_RE.findall(text)}
         known = {c["id"] for c in citations}
         checks["has_citation"] = bool(cited)
         checks["citations_known"] = cited <= known
 
-        sentences = SENTENCE_SPLIT_RE.split(text)
+        sentences = re.split(r"(?<=[.!?])\s+|[\r\n]+", text)
         checks["citation_per_sentence"] = all(
             re.search(r"\[S\d+\][.!?]?$", sentence) and re.search(r"[a-zA-Z]", CITATION_RE.sub("", sentence))
             for sentence in sentences
         )
         checks["citation_format"] = not re.search(r"[\[\]]", CITATION_RE.sub("", text))
         bands = re.findall(
-            r"\b(?:risk (?:band|level) (?:is )?(low|medium|moderate|high)|(low|medium|moderate|high)[ -]risk)\b",
+            r"\b(?:risk(?:\s+(?:band|level|category))?\s*(?:is\s+|:\s*|=\s*|\s+)"
+            r"(low|medium|moderate|high)|(low|medium|moderate|high)[ -]risk)\b",
             text,
             re.IGNORECASE,
         )
