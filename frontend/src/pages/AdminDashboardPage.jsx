@@ -136,20 +136,20 @@ export default function AdminDashboardPage() {
           </div>
           {filteredCases.length ? (
             <div className="clinical-table-wrap">
-              <table className="clinical-table">
+              <table className="clinical-table ws-records">
                 <thead>
                   <tr><th>Case</th><th>Risk</th><th>Probability</th><th>Status</th><th>Decision</th><th>Model</th><th>Created</th></tr>
                 </thead>
                 <tbody id="adminCaseTableBody">
                   {filteredCases.map((item) => (
                     <tr key={item.id}>
-                      <td><strong>{item.patient_name || item.full_name || `Case #${item.id}`}</strong><span>#{item.id}</span></td>
-                      <td>{item.risk_level || "Unknown"}</td>
-                      <td>{formatRiskPercent(item.risk_probability)}</td>
-                      <td>{item.status || "Pending"}</td>
-                      <td>{item.doctor_decision || "Not reviewed"}</td>
-                      <td>{item.model_version || "legacy"}</td>
-                      <td>{formatDateTime(item.created_at)}</td>
+                      <td data-label="Case"><strong>{item.patient_name || item.full_name || `Case #${item.id}`}</strong><span>#{item.id}</span></td>
+                      <td data-label="Risk">{item.risk_level || "Unknown"}</td>
+                      <td data-label="Probability">{formatRiskPercent(item.risk_probability)}</td>
+                      <td data-label="Status">{item.status || "Pending"}</td>
+                      <td data-label="Decision">{item.doctor_decision || "Not reviewed"}</td>
+                      <td data-label="Model">{item.model_version || "legacy"}</td>
+                      <td data-label="Created">{formatDateTime(item.created_at)}</td>
                     </tr>
                   ))}
                 </tbody>

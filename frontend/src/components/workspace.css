@@ -58,3 +58,21 @@ body.dashboard-page .dashboard-card {
   .ws-brand {font-size:19px;gap:6px}
   .ws-role {font-size:12px;padding:4px 6px}
 }
+.dashboard-page .clinical-table td span.clinical-badge {color:white}
+.dashboard-page .clinical-badge.badge-risk-medium {background:#875000}
+@media(max-width:760px){
+  .dashboard-page .dashboard-header .dashboard-user-box {flex-direction:row}
+  .dashboard-page .ws-records, .ws-records tbody {display:block;min-width:0;width:100%}
+  .ws-records thead {position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+  .ws-records tbody tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:12px;border:1px solid #d6e3f1;border-radius:12px;margin-bottom:10px;background:#f8fbff}
+  .dashboard-page .ws-records tbody td {
+    display:block;min-width:0;width:auto;padding:0;border:0;white-space:normal;overflow-wrap:anywhere
+  }
+  .ws-records td:before {content:attr(data-label);display:block;color:#516483;font-size:12px;font-weight:600;margin-bottom:4px}
+  .ws-records td:first-child,.ws-records td:last-child,.ws-records td[data-label="Created"] {grid-column:1/-1}
+  .ws-records .triage-actions {display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+  .dashboard-page .ws-records .mini-btn {min-width:0;white-space:normal;flex:auto}
+  .dashboard-page .ws-filter input {flex-basis:100%}
+  .assessment-page .topbar {flex-direction:column;align-items:start}
+  .assessment-page .topbar .nav-links {flex-direction:row;flex-wrap:wrap}
+}

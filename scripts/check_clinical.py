@@ -111,6 +111,7 @@ def check_viewport(browser, url, width, height):
         page.get_by_role("button", name="Load sample case").click()
         find("#btn").click()
         expect(find(".mt-insight")).to_contain_text("Synthetic factor summary")
+        expect(find("#note")).to_contain_text("No triage recommendation was returned")
         find(".mt-insight summary").click()
         expect(page.get_by_text("Synthetic passage", exact=True).first).to_be_visible()
         page.get_by_role("button", name="Lower", exact=True).click()
@@ -126,6 +127,8 @@ def check_viewport(browser, url, width, height):
         expect(queue.get_by_role("button", name="Escalate to doctor")).to_be_disabled()
         find("#nurseBand").select_option("all")
         screenshot()
+        if width < 700:
+            assert queue.evaluate("e => e.closest('.clinical-table-wrap').scrollWidth <= e.closest('.clinical-table-wrap').clientWidth + 1")
         find("#nurseSearch").fill("Alex")
         expect(queue.locator("tr")).to_have_count(1)
         queue.get_by_role("button", name="Escalate to doctor").click()
