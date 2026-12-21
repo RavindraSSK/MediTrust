@@ -1,0 +1,57 @@
+name: Guided demo
+on:
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - 'ml/**'
+      - 'scripts/*demo.py'
+      - '.github/workflows/demo-preview.yml'
+permissions:
+  contents: read
+concurrency:
+  group: demo-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      JWT_SECRET: synthetic-ci-only
+      GEMINI_API_KEY: ""
+      RAG_USE_LLM: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            ml/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare browser and production build
+        run: |
+          pip install playwright
+          python -m playwright install chromium
+          npm ci --prefix frontend
+          npm run build --prefix frontend
+      - name: Exercise the signed-out route
+        run: |
+          npm run preview --prefix frontend -- --strictPort &
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:4173/demo >/dev/null; then break; fi
+            sleep 1
+          done
+          python scripts/check_demo.py --baseline
+      - name: Generate synthetic examples
+        run: |
+          pip install -r backend/requirements.txt -r ml/requirements.txt
+          python scripts/export_demo.py
+          python - <<'PY'
+          import json
+          for key, case in json.load(open('frontend/src/pages/demo-cases.json')).items():
+              print('DEMO_FIXTURE', key, json.dumps(case, ensure_ascii=True))
+          PY
