@@ -7,6 +7,7 @@ import ChangePasswordPage from "./pages/ChangePasswordPage.jsx";
 import DemoPreviewPage from "./pages/DemoPreviewPage.jsx";
 import DoctorDashboardPage from "./pages/DoctorDashboardPage.jsx";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage.jsx";
+import LandingPage from "./pages/LandingPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import ModelCardPage from "./pages/ModelCardPage.jsx";
 import NurseDashboardPage from "./pages/NurseDashboardPage.jsx";
@@ -48,7 +49,8 @@ function LegacyRedirect() {
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<LoginPage />} />
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/login" element={<LoginPage />} />
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />

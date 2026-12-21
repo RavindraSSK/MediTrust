@@ -73,3 +73,5 @@
 }
 
 .mt-demo h1::before{content:none}
+
+.mt-demo header .mt-logo{font-weight:750;color:white}

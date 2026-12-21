@@ -132,7 +132,7 @@ export default function PatientsPage() {
             <div className="actions nav-links">
               <Link to="/assessment" className="btn-secondary result-link-btn">New Assessment</Link>
               <Link to={dashboardPath} className="btn-secondary result-link-btn">Dashboard</Link>
-              <button id="logoutBtn" className="btn-secondary" type="button" onClick={() => { logout(); navigate("/", { replace: true }); }}>Logout</button>
+              <button id="logoutBtn" className="btn-secondary" type="button" onClick={() => { logout(); navigate("/login", { replace: true }); }}>Logout</button>
             </div>
           </div>
           <div className="pill">Patient Records</div>

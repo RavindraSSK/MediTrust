@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { FEATURE_LABELS, formatFeatureValue } from "../lib/clinical.js";
 import cases from "./demo-cases.json";
 import "./demo.css";
@@ -62,7 +62,19 @@ function Evidence({ sources }) {
 }
 
 export default function DemoPreviewPage() {
-  const [{id, step}, setState] = useState(restore);
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => { window.scrollTo(0, 0); }, []);
+  const scenario = new URLSearchParams(location.search).get("case");
+  const [{id, step}, setState] = useState(() =>
+    choices.some(([key]) => key === scenario) ? { id: scenario, step: 0 } : restore()
+  );
+  useEffect(() => {
+    if (!scenario) return;
+    // Consume the landing-page selection once so refresh resumes the walkthrough.
+    try { sessionStorage.setItem(storageKey, JSON.stringify({ id, step })); } catch { /* Optional storage */ }
+    navigate("/demo", { replace: true, state: null });
+  }, [scenario, navigate, id, step]);
   const intake = useRef(null);
   const item = cases[id];
   const [, number, title] = choices.find(([key]) => key === id);
@@ -90,12 +102,9 @@ export default function DemoPreviewPage() {
   ];
   return <div className="mt-demo">
     <header><div className="mt-wrap mt-flex">
-      <strong className="mt-logo"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
-        <rect width="34" height="34" rx="10" fill="#65edd3"/>
-        <path d="M4 18h7l4-10 5 18 3-8h7" stroke="#102d50" strokeWidth="2.6" fill="none" strokeLinejoin="round"/>
-      </svg>MediTrust</strong>
+      <Link className="mt-logo" to={"/?case=" + id}><img width="34" height="34" src="/mark.svg" alt="" />MediTrust</Link>
       <div className="mt-flex"><a href="https://github.com/RavindraSSK/MediTrust" target="_blank" rel="noreferrer">GitHub ↗</a>
-      <Link to="/">Clinician sign in</Link></div>
+      <Link to="/login">Clinician sign in</Link></div>
     </div></header>
     <main className="mt-wrap">
       <div className="mt-intro">

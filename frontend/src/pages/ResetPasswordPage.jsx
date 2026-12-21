@@ -76,7 +76,7 @@ export default function ResetPasswordPage() {
       }
       sessionStorage.removeItem(RESET_FLOW_KEY);
       window.alert("Password reset successful. Please log in.");
-      navigate("/", { replace: true });
+      navigate("/login", { replace: true });
     } catch {
       setMessage("Unable to reset password.");
     } finally {
@@ -115,7 +115,7 @@ export default function ResetPasswordPage() {
       <div className="secondary-row">
         <p>
           Back to account access?{" "}
-          <Link to="/" className="text-link strong-link">
+          <Link to="/login" className="text-link strong-link">
             Login
           </Link>
         </p>

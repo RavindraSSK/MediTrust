@@ -50,7 +50,7 @@ export default function SignupPage() {
         return;
       }
       window.alert(data.message || "Account created successfully. Please log in.");
-      navigate("/", { replace: true });
+      navigate("/login", { replace: true });
     } catch (error) {
       setMessage(error?.status ? errorMessage(error) : "Unable to connect to the server. Please try again.");
     } finally {
@@ -113,7 +113,7 @@ export default function SignupPage() {
       <div className="secondary-row">
         <p>
           Already have an account?{" "}
-          <Link to="/" className="text-link strong-link">
+          <Link to="/login" className="text-link strong-link">
             Login
           </Link>
         </p>

@@ -10,7 +10,7 @@ export default function DashboardShell({ title, subtitle, userLabel, links = [],
 
   const handleLogout = () => {
     logout();
-    navigate("/", { replace: true });
+    navigate("/login", { replace: true });
   };
 
   return (
