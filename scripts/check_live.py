@@ -34,6 +34,8 @@ def check(browser):
     score = data["risk_probability"]
     assert data["risk_level"] == "High" and data["thresholds"]["rule_in"] <= score <= 1
     expect(find("#riskLevel")).to_have_text("High")
+    display = f"{score * 100:.1f}%" if score <= 0.999 else ">99.9%"
+    expect(find("#riskScore")).to_have_text(display)
     expect(find(".mt-limitations")).to_contain_text("nearest cutoff")
     expect(find(".mt-factors")).to_contain_text(data["model_version"])
     features = data["all_features"]
@@ -52,6 +54,8 @@ def check(browser):
     assert len(sources) >= 4
     panel = find(".mt-full-context")
     panel.locator("summary").first.click()
+    expect(panel.locator(".model-output-echo")).to_contain_text(display)
+    expect(panel.locator(".context-narrative")).to_contain_text(display)
     cite = panel.locator(".context-narrative button.cite").first
     expect(cite).to_be_visible()
     source = sources[cite.inner_text().strip(" []")]
@@ -61,6 +65,8 @@ def check(browser):
     expect(passage).to_contain_text(source["excerpt"])
     expect(passage.locator("a").first).to_have_attribute("href", source["url"])
     expect(find("#riskLevel")).to_have_text("High")
+    display = f"{score * 100:.1f}%" if score <= 0.999 else ">99.9%"
+    expect(find("#riskScore")).to_have_text(display)
     Path("preview").mkdir(exist_ok=True)
     page.screenshot(path="preview/live.png", full_page=True, animations="disabled")
     print("Live assessment", data["model_version"], score, "13 SHAP factors,", len(sources), "sources")

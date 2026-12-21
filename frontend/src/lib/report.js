@@ -3,7 +3,7 @@
  * window and triggers the browser's print dialog (Save as PDF).
  */
 import { FEATURE_LABELS, formatFeatureValue } from "./clinical.js";
-import { formatPercent1 } from "./format.js";
+import { formatRiskPercent } from "./format.js";
 
 const REFERENCES = {
   age: "Completed years",
@@ -204,7 +204,7 @@ export function buildReportMarkup(result, user) {
       <section class="result-grid">
         <div class="result-card"><span class="label">Patient</span><strong>${escapeHtml(result.patient_name || "Not provided")}</strong></div>
         <div class="result-card ${riskClass(result.risk_level)}"><span class="label">Predicted Risk</span><strong>${escapeHtml(result.risk_level || "N/A")}</strong></div>
-        <div class="result-card"><span class="label">Probability</span><strong>${escapeHtml(formatPercent1(result.risk_probability ?? result.risk_score))}</strong></div>
+        <div class="result-card"><span class="label">Probability</span><strong>${escapeHtml(formatRiskPercent(result.risk_probability ?? result.risk_score))}</strong></div>
         <div class="result-card"><span class="label">Triage Recommendation</span><strong>${escapeHtml(result.triage_recommendation || "Clinical review")}</strong></div>
       </section>
       <div class="notice">For decision support only, not a replacement for clinical judgment. This report does not diagnose disease.</div>

@@ -95,7 +95,7 @@ def test_template_narrative_is_grounded_and_leaves_model_output_untouched(retrie
         "triage_recommendation": "Immediate physician evaluation recommended",
     }
     assert [e["feature"] for e in out["evidence"]] == ["ca", "trestbps"]
-    assert "87%" in out["narrative"] and "[S1]" in out["narrative"]
+    assert "87.3%" in out["narrative"] and "[S1]" in out["narrative"]
     assert any(c["doc_id"] == "acc-aha-2017-hypertension" for c in out["citations"])
     assert any(c["doc_id"] == "meditrust-model-methods-limitations" for c in out["citations"])
 
@@ -114,7 +114,7 @@ class _FakeLLM:
 
 def test_llm_narrative_is_accepted_when_it_cites_and_keeps_the_score(retriever):
     llm = _FakeLLM(
-        "The 87% estimate reflects two-vessel disease on fluoroscopy [S1]. Stage 2 hypertension adds risk [S2]."
+        "The 87.3% estimate reflects two-vessel disease on fluoroscopy [S1]. Stage 2 hypertension adds risk [S2]."
     )
     service = ClinicalContextService(retriever, llm=llm, use_llm=True, top_k=6)
     out = service.build(
@@ -180,7 +180,7 @@ def test_llm_guardrails_reject_ungrounded_or_altered_output(retriever, bad_text,
     )
     assert out["mode"] == "template"
     assert failed_check in out["guardrails"]["failed_checks"]
-    assert "87%" in out["narrative"]
+    assert "87.3%" in out["narrative"]
 
 
 def test_rag_endpoints_require_auth_and_expose_sources(client, doctor_token):
@@ -250,3 +250,14 @@ def test_citation_budget_includes_context_and_methods(retriever):
     assert len(out["citations"]) == 3
     assert out["quality"]["drivers"] == 4
     assert out["quality"]["missing_features"] == ["chol"]
+
+
+@pytest.mark.parametrize(
+    "probability,display",
+    [(0.99657, "99.7%"), (0.99995, ">99.9%"), (0.00004, "<0.1%"), (0.004, "0.4%"), (0.1225, "12.3%")],
+)
+def test_tail_scores_preserve_precision(retriever, probability, display):
+    band = "High" if probability > 0.5 else "Low"
+    out = ClinicalContextService(retriever).build({"ca": 2}, probability, band, "Review", [{"feature": "ca"}])
+    assert out["model_output"]["risk_probability"] == probability
+    assert f"estimates a {display} probability" in out["narrative"]

@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { formatRiskPercent } from "../lib/format.js";
+
 const CITATION_RE = /(\[S\d+\])/g;
 
 function Narrative({ text, citations, selected, select }) {
@@ -48,7 +50,7 @@ export default function ClinicalContextPanel({ context, compact = false }) {
       {modelOutput.risk_level ? (
         <div className="model-output-echo">
           <span>
-            Model output (read-only): <strong>{modelOutput.risk_percent}%</strong> probability of coronary artery disease
+            Model output (read-only): <strong>{formatRiskPercent(modelOutput.risk_probability)}</strong> probability of coronary artery disease
           </span>
           <span>
             Band: <strong>{modelOutput.risk_level}</strong>

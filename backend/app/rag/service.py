@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
 
 from ..observability import LLM_FAILURES, RAG_GENERATIONS
 from .query import RetrievalQuery, build_queries
@@ -65,6 +66,17 @@ MAX_NARRATIVE_CHARS = 1600
 def first_sentences(text: str, count: int = 1) -> str:
     sentences = SENTENCE_SPLIT_RE.split(text.strip())
     return " ".join(sentences[:count]).strip()
+
+
+def _score_text(probability: float) -> str:
+    # Avoid suggesting certainty at the limits of the display precision.
+    if probability < 0.001:
+        return "<0.1%"
+    if probability > 0.999:
+        return ">99.9%"
+    # Match JavaScript toFixed(1) at exact half-tenths.
+    rounded = Decimal.from_float(float(probability) * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    return f"{rounded}%"
 
 
 def _shares_terms(sentence: str, source: dict) -> bool:
@@ -125,6 +137,7 @@ class ClinicalContextService:
 
         model_output = {
             "risk_probability": float(risk_probability),
+            # Preserve the legacy integer API field. Render from the full probability.
             "risk_percent": int(round(float(risk_probability) * 100)),
             "risk_level": risk_level,
             "triage_recommendation": triage_recommendation,
@@ -145,7 +158,7 @@ class ClinicalContextService:
                 # Preserve the retrieved context even if the optional writer fails.
                 logger.warning("Narrative provider unavailable")
                 candidate = None
-            guardrails = self._check_guardrails(candidate, citations, model_output["risk_percent"], risk_level)
+            guardrails = self._check_guardrails(candidate, citations, _score_text(risk_probability), risk_level)
             if guardrails["passed"]:
                 narrative = self._normalise_narrative(candidate)
                 mode = "llm"
@@ -265,7 +278,7 @@ class ClinicalContextService:
         passages = "\n".join(f"[{c['id']}] ({c['citation']}) {c['excerpt']}" for c in citations)
         return (
             "MODEL OUTPUT (fixed; quote exactly, never recompute): "
-            f"predicted probability of coronary artery disease {model_output['risk_percent']}%, "
+            f"predicted probability of coronary artery disease {_score_text(model_output['risk_probability'])}, "
             f"risk band {model_output['risk_level']}, triage recommendation: {model_output['triage_recommendation']}.\n\n"
             f"PATIENT INPUTS: {self._patient_lines(payload)}.\n\n"
             f"LEADING SHAP CONTRIBUTORS: {drivers}.\n\n"
@@ -276,7 +289,7 @@ class ClinicalContextService:
     # ------------------------------------------------------------- guardrails
     @staticmethod
     def _check_guardrails(
-        candidate: str | None, citations: list[dict], risk_percent: int, risk_level: str = ""
+        candidate: str | None, citations: list[dict], risk_percent: str, risk_level: str = ""
     ) -> dict:
         checks: dict[str, bool] = {}
         if not isinstance(candidate, str) or not candidate.strip():
@@ -320,7 +333,9 @@ class ClinicalContextService:
             for number in CITATION_RE.findall(sentence)
         )
         percents = [float(p) for p in PERCENT_RE.findall(text)]
-        checks["risk_percent_consistent"] = all(p == risk_percent for p in percents)
+        checks["risk_percent_consistent"] = not percents or (
+            not risk_percent.startswith(("<", ">")) and all(p == float(risk_percent[:-1]) for p in percents)
+        )
 
         checks["no_diagnosis_claim"] = DIAGNOSIS_RE.search(text) is None
         checks["no_markdown"] = not re.search(r"^\s*(?:[-*#]|\d+\.)\s", text, re.MULTILINE)
@@ -338,7 +353,7 @@ class ClinicalContextService:
     def _template_narrative(model_output: dict, evidence: list[dict], citations: list[dict]) -> str:
         sentences = [
             (
-                f"The model estimates a {model_output['risk_percent']}% probability of coronary artery disease, "
+                f"The model estimates a {_score_text(model_output['risk_probability'])} probability of coronary artery disease, "
                 f"which falls in the {model_output['risk_level']} risk band "
                 f"({model_output['triage_recommendation'].rstrip('.').lower()}); this section does not modify that estimate."
             )

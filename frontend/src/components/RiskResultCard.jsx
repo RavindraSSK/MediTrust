@@ -46,7 +46,7 @@ function WorkflowNotice({ role, riskLevel }) {
 export default function RiskResultCard({ result, role, dashboardPath, onDownload, downloading }) {
   const riskLevel = result.risk_level || "-";
   const score = result.risk_probability == null ? NaN : Number(result.risk_probability);
-  const pct = Number.isFinite(score) ? Math.min(100, Math.max(0, Math.round(score * 100))) : 0;
+  const pct = Number.isFinite(score) ? Math.min(100, Math.max(0, score * 100)) : 0;
   const thresholds = [result.thresholds?.rule_out, result.thresholds?.rule_in];
   const valid = Number.isFinite(score) && thresholds.every(Number.isFinite)
     && thresholds[0] > 0 && thresholds[0] < thresholds[1] && thresholds[1] < 1;
