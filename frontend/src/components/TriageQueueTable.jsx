@@ -7,7 +7,7 @@ export default function TriageQueueTable({ items, selectedCaseId, onView, onEsca
   }
   return (
     <div className="clinical-table-wrap">
-      <table className="clinical-table">
+      <table className="clinical-table ws-records">
         <thead>
           <tr>
             <th>Patient</th>
@@ -23,26 +23,26 @@ export default function TriageQueueTable({ items, selectedCaseId, onView, onEsca
         <tbody id="triageQueueBody">
           {rows.map((item) => (
             <tr key={item.id} className={Number(item.id) === Number(selectedCaseId) ? "is-selected" : ""}>
-              <td>
+              <td data-label="Patient">
                 <strong>{item.patient_name || `Patient #${item.id}`}</strong>
                 <span>
                   #{item.patient_id || item.id}
                   {item.legacy_model ? <span className="legacy-chip">legacy</span> : null}
                 </span>
               </td>
-              <td>{formatNumber(item.age)}</td>
-              <td>
+              <td data-label="Age">{formatNumber(item.age)}</td>
+              <td data-label="Risk">
                 <span className={`clinical-badge ${riskClass(item.risk_level)}`}>{item.risk_level || "Unknown"}</span>
               </td>
-              <td>{formatRiskPercent(item.risk_probability)}</td>
-              <td>
+              <td data-label="Probability">{formatRiskPercent(item.risk_probability)}</td>
+              <td data-label="Priority">
                 <span className={`clinical-badge ${priorityClass(item.priority)}`}>{item.priority || "Routine"}</span>
               </td>
-              <td>
+              <td data-label="Status">
                 <span className={`clinical-badge ${statusClass(item.status)}`}>{item.status || "Pending"}</span>
               </td>
-              <td>{formatDateTime(item.created_at)}</td>
-              <td className="table-actions">
+              <td data-label="Created">{formatDateTime(item.created_at)}</td>
+              <td data-label="Actions" className="table-actions">
                 <div className="triage-actions">
                   <button className="mini-btn table-btn" type="button" onClick={() => onView?.(item)}>
                     View case

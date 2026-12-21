@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { fetchDashboardSummary, fetchDoctorEscalations, fetchExplainability, fetchUrgentCases, saveDoctorDecision } from "../api/endpoints.js";
+import "./workflow.css";
 import { useAuth } from "../auth/AuthContext.jsx";
 import DashboardShell from "../components/DashboardShell.jsx";
 import ExplainabilityModal from "../components/ExplainabilityModal.jsx";
@@ -13,58 +14,41 @@ const DECISIONS = [
   ["Routine follow-up", "Routine Follow-up"],
 ];
 
-function CaseList({ items, emptyText, selectedId, onSelect, loading }) {
-  if (loading) return <ul className="alert-list"><li><span>Loading...</span></li></ul>;
-  if (!items.length) return <ul className="alert-list"><li><span>{emptyText}</span></li></ul>;
-  return (
-    <ul className="alert-list">
-      {items.map((item) => (
-        <li
-          key={`${item.escalation_id || "case"}-${item.id}`}
-          className={`doctor-alert-item${Number(item.id) === Number(selectedId) ? " is-selected" : ""}`}
-          onClick={() => onSelect(item)}
-        >
-          <strong>
-            {item.patient_name || item.full_name || `Prediction #${item.id}`} - {item.risk_level}
-            {item.legacy_model ? <span className="legacy-chip">legacy</span> : null}
-          </strong>
-          <span>
-            Risk: {formatRiskPercent(item.risk_probability)} - Age: {formatNumber(item.age)} -{" "}
-            {item.status === "Reviewed" ? item.doctor_decision || "Reviewed" : buildDoctorAlertMessage(item)}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export default function DoctorDashboardPage() {
   const { user, displayName } = useAuth();
   const [summary, setSummary] = useState({});
   const [urgent, setUrgent] = useState([]);
   const [escalations, setEscalations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedCase, setSelectedCase] = useState(null);
-  const [note, setNote] = useState("");
+  const [selectedId, setSelectedId] = useState(null);
+  const [drafts, setDrafts] = useState({});
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ text: "", type: "info" });
   const [modal, setModal] = useState({ open: false, loading: false, data: null });
 
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
+  const [errorText, setErrorText] = useState("");
+  const [updated, setUpdated] = useState("");
+  const modalRequest = useRef(0);
+  const sequence = useRef(0);
+
   const load = useCallback(async () => {
+    const request = ++sequence.current;
     setLoading(true);
+    setErrorText("");
     try {
       const [summaryData, urgentData, escalationData] = await Promise.all([fetchDashboardSummary(), fetchUrgentCases(), fetchDoctorEscalations()]);
+      if (request !== sequence.current) return;
+      setUpdated(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
       setSummary(summaryData);
       setUrgent(urgentData);
       setEscalations(escalationData);
-      setSelectedCase((current) => {
-        const pool = [...escalationData, ...urgentData];
-        const refreshed = current ? pool.find((item) => item.id === current.id) : null;
-        return refreshed || escalationData[0] || urgentData[0] || null;
-      });
+
     } catch (error) {
-      setMessage({ text: errorMessage(error, "Unable to load the doctor dashboard."), type: "error" });
+      if (request === sequence.current) setErrorText(errorMessage(error, "Unable to refresh. Please retry."));
     } finally {
-      setLoading(false);
+      if (request === sequence.current) setLoading(false);
     }
   }, []);
 
@@ -72,21 +56,39 @@ export default function DoctorDashboardPage() {
     load();
   }, [load]);
 
-  useEffect(() => {
-    setNote(selectedCase?.doctor_note || "");
-  }, [selectedCase]);
+  const urgentIds = new Set(urgent.map(item => item.id));
+  const sentIds = new Set(escalations.map(item => item.id));
+  const cases = [
+    ...escalations.filter(item => item.status !== "Reviewed"),
+    ...urgent.filter(item => !sentIds.has(item.id)),
+    ...escalations.filter(item => item.status === "Reviewed"),
+  ];
+  const visible = cases.filter(item =>
+    (status === "all" || (status === "urgent" && urgentIds.has(item.id)) ||
+      (status === "reviewed" && item.status === "Reviewed") ||
+      (status === "open" && item.escalation_id && item.status !== "Reviewed")) &&
+    [item.patient_name, item.full_name, "#" + item.id].some(value =>
+      String(value ?? "").toLowerCase().includes(search.trim().toLowerCase()))
+  );
+  const selectedCase = visible.find(item => item.id === selectedId) || visible[0];
+  const key = selectedCase?.escalation_id;
+  const draft = drafts[key] || { note: selectedCase?.doctor_note || "", decision: "" };
+  const updateDraft = patch => setDrafts(old => ({ ...old, [key]: { ...draft, ...patch } }));
 
   const openExplainability = async () => {
     if (!selectedCase?.id) {
       setMessage({ text: "Select a case before viewing explainability insights.", type: "warning" });
       return;
     }
+    const request = ++modalRequest.current;
     setModal({ open: true, loading: true, data: null });
     try {
       const data = await fetchExplainability(selectedCase.id);
+      if (request !== modalRequest.current) return;
       setModal({ open: true, loading: false, data });
       setMessage({ text: "Explainability insights loaded.", type: "success" });
     } catch (error) {
+      if (request !== modalRequest.current) return;
       setModal({ open: false, loading: false, data: null });
       setMessage({ text: errorMessage(error, "Unable to load explainability insights."), type: "error" });
     }
@@ -97,13 +99,18 @@ export default function DoctorDashboardPage() {
       setMessage({ text: "Select a nurse-escalated case before saving a decision.", type: "warning" });
       return;
     }
+    if (saving || !decision) return;
+    setSaving(true);
     setMessage({ text: "Saving triage decision...", type: "info" });
     try {
-      await saveDoctorDecision(selectedCase.escalation_id, decision, note.trim());
-      setMessage({ text: "Doctor triage decision saved.", type: "success" });
+      await saveDoctorDecision(selectedCase.escalation_id, decision, draft.note.trim());
+      setDrafts(old => ({ ...old, [key]: undefined }));
+      setMessage({ text: "Doctor triage decision saved. Case #" + selectedCase.id, type: "success" });
       await load();
     } catch (error) {
       setMessage({ text: errorMessage(error, "Unable to save triage decision."), type: "error" });
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -116,36 +123,48 @@ export default function DoctorDashboardPage() {
     >
       <StatsGrid
         stats={[
-          { id: "doctorUrgentCount", label: "Urgent Cases", value: summary.urgent_cases ?? 0 },
-          { id: "doctorTotalPredictions", label: "Total Predictions", value: summary.total_predictions ?? 0 },
-          { id: "doctorMediumCount", label: "Medium Risk", value: summary.medium_cases ?? 0 },
-          { id: "doctorOpenEscalations", label: "Open Escalations", value: summary.open_escalations ?? 0 },
+          { id: "doctorUrgentCount", label: "Urgent Cases", value: summary.urgent_cases ?? "—" },
+          { id: "doctorTotalPredictions", label: "Total Predictions", value: summary.total_predictions ?? "—" },
+          { id: "doctorMediumCount", label: "Medium Risk", value: summary.medium_cases ?? "—" },
+          { id: "doctorOpenEscalations", label: "Open Escalations", value: summary.open_escalations ?? "—" },
         ]}
       />
 
-      <section className="dashboard-grid dashboard-grid-three">
-        <div className="panel-box">
-          <h2>Quick Actions</h2>
-          <div className="action-list">
-            <a href="/assessment" className="action-btn">Open Patient Assessment</a>
-            <button id="viewExplainabilityBtn" className="action-btn action-btn-secondary" type="button" onClick={openExplainability}>
-              View Explainability Insights
-            </button>
+      <section className="panel-box wide-panel wf">
+        <div className="wf-head">
+          <div><h2>Review queue</h2>
+            <small>{loading ? "Refreshing…" : errorText ? "Refresh failed" : visible.length + " of " + cases.length + " cases · Updated " + updated}</small>
           </div>
-          <div id="doctorWorkflowMessage" className={`workflow-message workflow-${message.type}`} role="status">{message.text}</div>
+          <button className="wf-btn" disabled={loading || saving} onClick={load}>Refresh</button>
+          <a className="wf-btn wf-primary" href="/assessment">Open Patient Assessment</a>
         </div>
-        <div className="panel-box">
-          <h2>Urgent Clinical Alerts</h2>
-          <CaseList items={urgent} loading={loading} emptyText="No urgent high-risk cases right now." selectedId={selectedCase?.id} onSelect={setSelectedCase} />
+        {errorText && <p role="alert">{errorText} Use Refresh to retry.</p>}
+        <div className="wf-tools">
+          <label>Find a case<input id="doctorSearch" disabled={saving} type="search" value={search} placeholder="Patient or case ID" onChange={e => setSearch(e.target.value)} /></label>
+          <label>Queue<select id="doctorStatus" value={status} disabled={saving} onChange={e => setStatus(e.target.value)}>
+            <option value="all">All cases</option><option value="open">Open nurse escalations</option>
+            <option value="urgent">Urgent clinical alerts</option><option value="reviewed">Reviewed</option>
+          </select></label>
+          <button className="wf-btn" disabled={saving} onClick={() => { setStatus("all"); setSearch(""); }}>Clear filters</button>
         </div>
-        <div className="panel-box">
-          <h2>Nurse Escalations</h2>
-          <CaseList items={escalations} loading={loading} emptyText="No nurse-escalated cases yet." selectedId={selectedCase?.id} onSelect={setSelectedCase} />
-        </div>
-      </section>
-
-      <section className="panel-box wide-panel">
-        <h2>Selected Case Details</h2>
+        <div id="doctorWorkflowMessage" className={`workflow-message workflow-${message.type}`} role="status">{message.text}</div>
+        {!errorText && !loading && <div className="wf-split">
+          <div className="wf-list" aria-label="Case list" role="group">
+            {!visible.length && <p>{cases.length ? "No matching cases. Try clearing filters." : "No urgent alerts or nurse escalations."}</p>}
+            {visible.map(item => (
+              <button key={item.id} data-case-id={item.id} disabled={saving} aria-pressed={item.id === selectedCase?.id}
+                onClick={() => { setSelectedId(item.id); setMessage({ text: "", type: "info" }); }}>
+                <small>#{item.id} · {item.escalation_id ? item.status === "Reviewed" ? "Reviewed" : "Nurse escalation" : "Urgent alert"}</small>
+                <strong>{item.patient_name || item.full_name || "Unnamed case"}</strong>
+                <span>{item.risk_level} · {formatRiskPercent(item.risk_probability)} · Age {formatNumber(item.age)}</span>
+              </button>
+            ))}
+          </div>
+          <div className="wf-review">
+            <div className="wf-head">
+              <h2>Selected Case Details</h2>
+              <button id="viewExplainabilityBtn" className="wf-btn" disabled={!selectedCase || saving} onClick={openExplainability}>View Explainability Insights</button>
+            </div>
         <div id="doctorCaseDetails" className="doctor-case-details">
           {!selectedCase ? (
             <div className="scope-item">Select a case from urgent alerts or nurse escalations.</div>
@@ -170,25 +189,33 @@ export default function DoctorDashboardPage() {
             </>
           )}
         </div>
-        {selectedCase?.escalation_id ? (
+        {selectedCase?.escalation_id && selectedCase.status !== "Reviewed" ? (
           <div id="doctorDecisionPanel" className="doctor-decision-panel">
             <h3>Triage Decision</h3>
-            <p>Record a student-project-safe decision-support disposition for the escalated case.</p>
+            <p>Select a disposition, then save your review for case #{selectedCase.id}.</p>
             <div className="decision-grid">
               {DECISIONS.map(([value, label]) => (
-                <button key={value} className="mini-btn decision-btn" type="button" onClick={() => saveDecision(value)}>
+                <button key={value} className="mini-btn decision-btn" type="button" disabled={saving} aria-pressed={draft.decision === value} onClick={() => updateDraft({ decision: value })}>
                   {label}
                 </button>
               ))}
             </div>
             <label className="decision-note-label" htmlFor="doctorDecisionNote">Review note</label>
-            <textarea id="doctorDecisionNote" className="decision-note" rows={3} placeholder="Optional note for the demo workflow" value={note} onChange={(event) => setNote(event.target.value)} />
+            <textarea id="doctorDecisionNote" className="decision-note" rows={3} disabled={saving} maxLength={500} placeholder="Optional review note" value={draft.note} onChange={(event) => updateDraft({ note: event.target.value })} />
+            <div className="wf-head"><small>{draft.note.length} / 500 characters</small>
+              <button id="saveDecision" className="wf-btn wf-primary" disabled={!draft.decision || saving} onClick={() => saveDecision(draft.decision)}>
+                {saving ? "Saving…" : "Save decision"}
+              </button>
+            </div>
           </div>
-        ) : null}
+        ) : selectedCase && !key ? <small>Decisions can be recorded after nurse escalation.</small> : null}
+          </div>
+        </div>}
       </section>
 
-      <ExplainabilityModal open={modal.open} loading={modal.loading} data={modal.data} onClose={() => setModal({ open: false, loading: false, data: null })} />
+      <ExplainabilityModal open={modal.open} loading={modal.loading} data={modal.data} onClose={() => { modalRequest.current++; setModal({ open: false, loading: false, data: null }); }} />
       {user?.role === "Admin" ? <p className="hint">Viewing as administrator.</p> : null}
     </DashboardShell>
   );
 }
+

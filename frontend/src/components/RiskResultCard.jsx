@@ -45,10 +45,10 @@ function WorkflowNotice({ role, riskLevel }) {
 
 export default function RiskResultCard({ result, role, dashboardPath, onDownload, downloading }) {
   const riskLevel = result.risk_level || "-";
-  const score = Number(result.risk_probability);
+  const score = result.risk_probability == null ? NaN : Number(result.risk_probability);
   const pct = Number.isFinite(score) ? Math.min(100, Math.max(0, Math.round(score * 100))) : 0;
   const barClass = riskLevel === "High" ? "high" : riskLevel === "Medium" ? "medium" : "low";
-  const badgeText = riskLevel === "High" ? "Needs attention" : riskLevel === "Medium" ? "Priority review" : "Low concern";
+  const badgeText = riskLevel === "High" ? "Needs attention" : riskLevel === "Medium" ? "Priority review" : riskLevel === "Low" ? "Low band" : "Band unavailable";
 
   return (
     <div id="result" className="result show visible" aria-live="polite">
@@ -75,7 +75,7 @@ export default function RiskResultCard({ result, role, dashboardPath, onDownload
           </div>
         </div>
         <div id="note" className="risk-note">
-          {result.triage_recommendation || "Maintain healthy habits and follow routine checkups as recommended."}
+          {result.triage_recommendation || "No triage recommendation was returned."}
           {result.thresholds ? (
             <span className="hint" style={{ display: "block", marginTop: 6 }}>
               Probability of coronary artery disease. Bands: Low &lt; {Math.round(result.thresholds.rule_out * 100)}%, High
