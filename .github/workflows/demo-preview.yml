@@ -6,6 +6,7 @@ on:
       - 'backend/**'
       - 'ml/**'
       - 'scripts/*demo.py'
+      - 'scripts/check_clinical.py'
       - '.github/workflows/demo-preview.yml'
 permissions:
   contents: read
@@ -46,6 +47,7 @@ jobs:
             sleep 1
           done
           python scripts/check_demo.py
+          python scripts/check_clinical.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

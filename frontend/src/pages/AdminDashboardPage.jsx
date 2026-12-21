@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { fetchAdminAuditLog, fetchAdminCases, fetchDashboardSummary, fetchRecentPredictions } from "../api/endpoints.js";
@@ -19,6 +19,7 @@ export default function AdminDashboardPage() {
   const [message, setMessage] = useState({ text: "", type: "info" });
 
   const load = useCallback(async () => {
+    setRecentState("loading");
     try {
       const [summaryData, recentData] = await Promise.all([fetchDashboardSummary(), fetchRecentPredictions()]);
       setSummary(summaryData);
@@ -33,29 +34,36 @@ export default function AdminDashboardPage() {
     load();
   }, [load]);
 
-  const loadCases = async () => {
-    setPanel("cases");
-    setMessage({ text: "Loading prediction logs...", type: "info" });
+  const [query, setQuery] = useState("");
+  const request = useRef(0);
+  const panelRef = useRef(null);
+  const loadPanel = async (name) => {
+    const current = ++request.current;
+    setPanel(name);
+    setQuery("");
+    setMessage({ text: "Loading records…", type: "info" });
     try {
-      setCases(await fetchAdminCases());
-      setMessage({ text: "Prediction logs loaded.", type: "success" });
+      const rows = await (name === "cases" ? fetchAdminCases() : fetchAdminAuditLog());
+      if (current !== request.current) return;
+      if (name === "cases") setCases(rows);
+      else setEvents(rows);
+      setMessage({ text: rows.length + " records loaded.", type: "success" });
     } catch (error) {
-      setCases([]);
-      setMessage({ text: errorMessage(error, "Unable to load prediction logs."), type: "error" });
+      if (current === request.current) {
+        setMessage({ text: errorMessage(error, "Unable to load records. Try again."), type: "error" });
+      }
     }
   };
-
-  const loadActivity = async () => {
-    setPanel("activity");
-    setMessage({ text: "Loading activity monitor...", type: "info" });
-    try {
-      setEvents(await fetchAdminAuditLog());
-      setMessage({ text: "Activity monitor loaded.", type: "success" });
-    } catch (error) {
-      setEvents([]);
-      setMessage({ text: errorMessage(error, "Unable to load activity monitor."), type: "error" });
-    }
-  };
+  useEffect(() => {
+    if (panel && message.type === "success") panelRef.current?.focus();
+  }, [panel, message]);
+  const matches = (...values) => values.some(value =>
+    String(value ?? "").toLowerCase().includes(query.trim().toLowerCase())
+  );
+  const filteredCases = cases.filter(row => matches(row.id, row.patient_name, row.full_name,
+    row.risk_level, row.status, row.doctor_decision, row.model_version));
+  const filteredEvents = events.filter(row => matches(row.type, row.title, row.description));
+  const show = panel && message.type === "success";
 
   return (
     <DashboardShell
@@ -66,10 +74,10 @@ export default function AdminDashboardPage() {
     >
       <StatsGrid
         stats={[
-          { id: "adminTotalUsers", label: "Total Users", value: summary.total_users ?? 0 },
-          { id: "adminPendingUsers", label: "Pending Approvals", value: summary.pending_users ?? 0 },
-          { id: "adminTotalPredictions", label: "Total Predictions", value: summary.total_predictions ?? 0 },
-          { id: "adminUrgentCount", label: "Urgent Cases", value: summary.urgent_cases ?? 0 },
+          { id: "adminTotalUsers", label: "Total Users", value: recentState !== "ready" ? "—" : summary.total_users ?? "—" },
+          { id: "adminPendingUsers", label: "Pending Approvals", value: recentState !== "ready" ? "—" : summary.pending_users ?? "—" },
+          { id: "adminTotalPredictions", label: "Total Predictions", value: recentState !== "ready" ? "—" : summary.total_predictions ?? "—" },
+          { id: "adminUrgentCount", label: "Urgent Cases", value: recentState !== "ready" ? "—" : summary.urgent_cases ?? "—" },
         ]}
       />
 
@@ -78,8 +86,9 @@ export default function AdminDashboardPage() {
           <h2>Admin Actions</h2>
           <div className="action-list">
             <button className="action-btn" id="manageUsersBtn" type="button" onClick={() => navigate("/admin/users")}>Manage Users</button>
-            <button className="action-btn action-btn-secondary" id="viewPredictionLogsBtn" type="button" onClick={loadCases}>View Prediction Logs</button>
-            <button className="action-btn action-btn-secondary" id="monitorActivityBtn" type="button" onClick={loadActivity}>Monitor Activity</button>
+            <button className="action-btn action-btn-secondary" type="button" onClick={() => navigate("/admin/users/pending")}>Pending approvals{recentState === "ready" && summary.pending_users != null ? " (" + summary.pending_users + ")" : ""}</button>
+            <button className="action-btn action-btn-secondary" id="viewPredictionLogsBtn" type="button" onClick={() => loadPanel("cases")}>View Prediction Logs</button>
+            <button className="action-btn action-btn-secondary" id="monitorActivityBtn" type="button" onClick={() => loadPanel("activity")}>Monitor Activity</button>
             <button className="action-btn action-btn-secondary" type="button" onClick={() => navigate("/assessment")}>Open Patient Assessment</button>
           </div>
           <div id="adminWorkflowMessage" className={`workflow-message workflow-${message.type}`} role="status">{message.text}</div>
@@ -88,7 +97,7 @@ export default function AdminDashboardPage() {
           <h2>Recent Predictions</h2>
           <ul className="alert-list" id="adminRecentList">
             {recentState === "loading" ? <li><span>Loading recent predictions...</span></li> : null}
-            {recentState === "error" ? <li><span>Unable to load recent predictions.</span></li> : null}
+            {recentState === "error" ? <li><span>Unable to load dashboard data.</span><button className="mini-btn" type="button" onClick={load}>Retry</button></li> : null}
             {recentState === "ready" && !recent.length ? <li><span>No recent predictions available.</span></li> : null}
             {recentState === "ready"
               ? recent.map((item) => (
@@ -107,7 +116,17 @@ export default function AdminDashboardPage() {
         </div>
       </section>
 
-      {panel === "cases" ? (
+      {show && (
+        <div className="ws-filter">
+          <input ref={panelRef} type="search" id="adminFilter" aria-label="Filter loaded records"
+            placeholder={panel === "cases" ? "Filter by case, risk, decision or model" : "Filter by event or description"}
+            value={query} onChange={event => setQuery(event.target.value)} />
+          <span role="status">{panel === "cases" ? filteredCases.length : filteredEvents.length} results</span>
+          <button className="mini-btn" type="button" onClick={() => loadPanel(panel)}>Refresh</button>
+          <button className="mini-btn" type="button" onClick={() => { setPanel(null); setMessage({ type: "info", text: "" }); }}>Close</button>
+        </div>
+      )}
+      {show && panel === "cases" ? (
         <section id="adminCasePanel" className="panel-box wide-panel admin-live-panel">
           <div className="clinical-panel-header">
             <div>
@@ -115,14 +134,14 @@ export default function AdminDashboardPage() {
               <p>Recent model runs, triage priority, escalation status, and doctor review outcomes.</p>
             </div>
           </div>
-          {cases.length ? (
+          {filteredCases.length ? (
             <div className="clinical-table-wrap">
               <table className="clinical-table">
                 <thead>
                   <tr><th>Case</th><th>Risk</th><th>Probability</th><th>Status</th><th>Decision</th><th>Model</th><th>Created</th></tr>
                 </thead>
                 <tbody id="adminCaseTableBody">
-                  {cases.map((item) => (
+                  {filteredCases.map((item) => (
                     <tr key={item.id}>
                       <td><strong>{item.patient_name || item.full_name || `Case #${item.id}`}</strong><span>#{item.id}</span></td>
                       <td>{item.risk_level || "Unknown"}</td>
@@ -137,12 +156,12 @@ export default function AdminDashboardPage() {
               </table>
             </div>
           ) : (
-            <div id="adminCaseEmpty" className="empty-clinical-note">No prediction logs are available yet.</div>
+            <div id="adminCaseEmpty" className="empty-clinical-note">{query ? "No matching predictions." : "No prediction logs are available yet."}</div>
           )}
         </section>
       ) : null}
 
-      {panel === "activity" ? (
+      {show && panel === "activity" ? (
         <section id="adminActivityPanel" className="panel-box wide-panel admin-live-panel">
           <div className="clinical-panel-header">
             <div>
@@ -151,8 +170,8 @@ export default function AdminDashboardPage() {
             </div>
           </div>
           <ul className="alert-list" id="adminActivityList">
-            {!events.length ? <li><span>No activity events available yet.</span></li> : null}
-            {events.map((item, index) => (
+            {!filteredEvents.length ? <li><span>{query ? "No matching events." : "No activity events available yet."}</span></li> : null}
+            {filteredEvents.map((item, index) => (
               <li key={`${item.type}-${index}`}>
                 <strong>{item.type} | {item.title}</strong>
                 <span>{item.description}{item.created_at ? ` | ${formatDateTime(item.created_at)}` : ""}</span>

@@ -1,0 +1,29 @@
+.mt-intake { min-width: 0; border: none; padding: 0; margin: 0; }
+.mt-intake legend, .mt-factors h2 { font-size: 1.45rem; font-weight: 700; margin: 14px 0 8px; }
+.mt-intake > p, .mt-factors p { font-size: .94rem; line-height: 1.6; margin: 10px 0 16px; }
+.mt-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0; }
+.mt-controls span { margin-left: auto; font-size: .86rem; }
+.mt-controls button, .mt-review button.mt-factor {
+  cursor: pointer; width: auto; height: auto; min-height: 42px; margin: 0; border-radius: 10px; box-shadow: none;
+  padding: 10px 14px; background: white; color: #143251; border: 1px solid #c4d5e4; font: inherit; font-size: .9rem;
+}
+.mt-controls button[aria-pressed=true], .mt-intake .mt-controls button:first-child { background: #154e91; color: white; border-color: #154e91; }
+.mt-controls button:focus-visible, .mt-review button:focus-visible, .mt-factors summary:focus-visible { outline: 3px solid #448bea; outline-offset: 1px; }
+.mt-review { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); align-items: start; gap: 20px; }
+.mt-review button.mt-factor { width: 100%; display: grid; grid-template-columns: 1fr auto; text-align: left; gap: 8px; margin-bottom: 6px; }
+.mt-review button.mt-factor:hover, .mt-review button.mt-factor[aria-pressed=true] { background: #eaf4ff; border-color: #2462a4; }
+.mt-factor strong { font-variant-numeric: tabular-nums; }
+.mt-axis { position: relative; grid-column: 1 / -1; background: #dae4ed; border-radius: 5px; height: 7px; }
+.mt-axis span { position: absolute; height: 100%; border-radius: 4px; }
+.mt-axis::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: #435a73; }
+.mt-review .mt-insight { position: sticky; top: 16px; border: 1px solid #c9ddee; border-radius: 14px; padding: 18px; background: #f5faff; color: #112f50; overflow-wrap: anywhere; }
+.mt-insight h3 { margin: 8px 0; color: #112f50; }
+.mt-factors summary { cursor: pointer; padding: 12px 0; line-height: 1.5; font-weight: 600; }
+.mt-insight a { color: #154e91; text-decoration: underline; }
+.mt-full-context { margin-top: 16px; }
+@media (max-width: 760px) {
+  .mt-review { grid-template-columns: minmax(0,1fr); }
+  .mt-review > div { max-height: 270px; overflow: auto; padding: 5px; }
+  .mt-review .mt-insight { position: static; }
+  .mt-controls span { width: 100%; }
+}

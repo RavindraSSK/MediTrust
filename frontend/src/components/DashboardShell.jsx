@@ -1,3 +1,4 @@
+import "./workspace.css";
 import { Link, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthContext.jsx";
@@ -5,7 +6,7 @@ import { useBodyClass } from "../hooks/useBodyClass.js";
 
 export default function DashboardShell({ title, subtitle, userLabel, links = [], children, fixed = false }) {
   useBodyClass(fixed ? "dashboard-page admin-fixed-page" : "dashboard-page");
-  const { logout } = useAuth();
+  const { user, dashboardPath, logout } = useAuth();
   const navigate = useNavigate();
 
   const handleLogout = () => {
@@ -15,8 +16,14 @@ export default function DashboardShell({ title, subtitle, userLabel, links = [],
 
   return (
     <>
-      <div className="page-bg" />
-      <div className="page-overlay" />
+      <header className="ws-top">
+        <nav aria-label="Workspace">
+          <Link className="ws-brand" to={dashboardPath}><img src="/mark.svg" alt="" width="32" height="32" />MediTrust</Link>
+          <span className="ws-role">{user.role}</span>
+          <span className="ws-name">{userLabel}</span>
+          <button id="logoutBtn" className="mini-btn" type="button" onClick={handleLogout}>Logout</button>
+        </nav>
+      </header>
       <main className="dashboard-shell">
         <section className="dashboard-card">
           <header className="dashboard-header">
@@ -25,15 +32,11 @@ export default function DashboardShell({ title, subtitle, userLabel, links = [],
               {subtitle ? <p className="dashboard-subtitle">{subtitle}</p> : null}
             </div>
             <div className="dashboard-user-box">
-              <span>{userLabel}</span>
               {links.map((link) => (
                 <Link key={link.to} className="mini-btn" to={link.to}>
                   {link.label}
                 </Link>
               ))}
-              <button id="logoutBtn" className="mini-btn" type="button" onClick={handleLogout}>
-                Logout
-              </button>
             </div>
           </header>
           {children}
