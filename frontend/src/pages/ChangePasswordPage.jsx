@@ -11,7 +11,7 @@ import { errorMessage } from "../lib/format.js";
 import { getPasswordValidationMessage, isPasswordValid } from "../lib/passwordRules.js";
 
 export default function ChangePasswordPage() {
-  const { user, dashboardPath } = useAuth();
+  const { user, dashboardPath, logout } = useAuth();
   const navigate = useNavigate();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -41,8 +41,9 @@ export default function ChangePasswordPage() {
         setMessage(out.message || "Password change failed.");
         return;
       }
-      window.alert("Password changed successfully.");
-      navigate(dashboardPath, { replace: true });
+      logout();
+      window.alert("Password updated. Sign in again.");
+      navigate("/login", { replace: true });
     } catch (error) {
       setMessage(errorMessage(error, "Unable to change password."));
     } finally {
@@ -60,7 +61,7 @@ export default function ChangePasswordPage() {
           </div>
         </div>
         <PasswordField id="currentPassword" label="Current Password" placeholder="Enter current password" value={currentPassword} onChange={setCurrentPassword} />
-        <PasswordField id="newPassword" label="New Password" placeholder="8 to 12 characters" value={newPassword} onChange={setNewPassword} autoComplete="new-password">
+        <PasswordField id="newPassword" label="New Password" placeholder="8 to 64 characters" value={newPassword} onChange={setNewPassword} autoComplete="new-password">
           <PasswordRulesList password={newPassword} />
         </PasswordField>
         <PasswordField id="confirmPassword" label="Confirm New Password" placeholder="Re-enter new password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" />

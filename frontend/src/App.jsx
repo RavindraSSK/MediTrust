@@ -12,7 +12,6 @@ import LoginPage from "./pages/LoginPage.jsx";
 import ModelCardPage from "./pages/ModelCardPage.jsx";
 import NurseDashboardPage from "./pages/NurseDashboardPage.jsx";
 import PatientsPage from "./pages/PatientsPage.jsx";
-import ResetPasswordPage from "./pages/ResetPasswordPage.jsx";
 import SignupPage from "./pages/SignupPage.jsx";
 import AssignmentsPage from "./pages/admin/AssignmentsPage.jsx";
 import PendingRequestsPage from "./pages/admin/PendingRequestsPage.jsx";
@@ -53,7 +52,7 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/reset-password" element={<ForgotPasswordPage key="code" codeOnly />} />
       <Route path="/demo" element={<DemoPreviewPage />} />
 
       <Route path="/assessment" element={<RequireAuth roles={CLINICAL}><AssessmentPage /></RequireAuth>} />

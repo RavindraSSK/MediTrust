@@ -12,14 +12,11 @@ from ..config import settings
 from ..db import get_db
 from ..models import User
 from ..schemas import AdminRoleStatusUpdateIn, AdminRoleUpdateIn, DoctorNurseAssignmentIn
-from ..security import VALID_ROLES, require_admin
+from ..security import VALID_ROLES, require_admin, revoke_sessions
 from ..serializers import (
-    normalize_risk_level,
-    patient_display_name,
     serialize_assignment,
     serialize_triage_case,
     serialize_user,
-    timestamp_sort_value,
 )
 from .auth import normalize_role
 
@@ -45,6 +42,13 @@ def admin_users(db: Session = Depends(get_db), admin: User = Depends(require_adm
     return [serialize_user(user) for user in db.query(User).order_by(User.id.asc()).all()]
 
 
+def clear_access(db, user):
+    revoke_sessions(db, user.id)
+    db.query(models.DoctorNurseAssignment).filter(
+        (models.DoctorNurseAssignment.doctor_id == user.id) | (models.DoctorNurseAssignment.nurse_id == user.id)
+    ).delete(synchronize_session=False)
+
+
 @router.patch("/users/{user_id}/role")
 def admin_update_user_role(
     user_id: int, data: AdminRoleUpdateIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)
@@ -59,10 +63,13 @@ def admin_update_user_role(
     if role not in VALID_ROLES:
         raise HTTPException(status_code=400, detail="Unsupported role.")
 
+    if user.role != role:
+        clear_access(db, user)
+        models.audit(db, "Updated role", admin.id, user.id)
     user.role = role
     db.commit()
     db.refresh(user)
-    logger.info("Admin %s set role of %s to %s", admin.email, user.email, role, extra={"event": "admin_role"})
+    logger.info("Admin %s set role of %s to %s", admin.id, user.id, role, extra={"event": "admin_role"})
     return {"ok": True, "message": "User role updated.", "user": serialize_user(user)}
 
 
@@ -80,12 +87,13 @@ def admin_update_user_role_status(
     if role_status not in VALID_ROLE_STATUSES:
         raise HTTPException(status_code=400, detail="Unsupported approval status.")
 
+    if user.role_status != role_status:
+        clear_access(db, user)
+        models.audit(db, "Updated role_status", admin.id, user.id)
     user.role_status = role_status
     db.commit()
     db.refresh(user)
-    logger.info(
-        "Admin %s set status of %s to %s", admin.email, user.email, role_status, extra={"event": "admin_status"}
-    )
+    logger.info("Admin %s set status of %s to %s", admin.id, user.id, role_status, extra={"event": "admin_status"})
     return {"ok": True, "message": "User approval status updated.", "user": serialize_user(user)}
 
 
@@ -97,12 +105,18 @@ def admin_delete_user(user_id: int, db: Session = Depends(get_db), admin: User =
     if is_universal_admin(user):
         raise HTTPException(status_code=400, detail="The universal admin account cannot be deleted.")
 
-    db.query(models.DoctorNurseAssignment).filter(
-        (models.DoctorNurseAssignment.doctor_id == user.id) | (models.DoctorNurseAssignment.nurse_id == user.id)
-    ).delete(synchronize_session=False)
+    if (
+        db.query(models.PredictionLog).filter_by(created_by_user_id=user.id).first()
+        or db.query(models.CaseEscalation)
+        .filter((models.CaseEscalation.doctor_id == user.id) | (models.CaseEscalation.nurse_id == user.id))
+        .first()
+    ):
+        raise HTTPException(status_code=409, detail="This account has clinical history. Revoke access instead.")
+    clear_access(db, user)
+    models.audit(db, "User deletion", admin.id, user.id)
     db.delete(user)
     db.commit()
-    logger.info("Admin %s deleted user %s", admin.email, user.email, extra={"event": "admin_delete"})
+    logger.info("Admin %s deleted user %s", admin.id, user.id, extra={"event": "admin_delete"})
     return {"ok": True, "message": "User account deleted."}
 
 
@@ -125,9 +139,9 @@ def admin_create_doctor_nurse_assignment(
     doctor = get_user_or_404(data.doctor_id, db)
     nurse = get_user_or_404(data.nurse_id, db)
 
-    if doctor.role != "Doctor" or (doctor.role_status or "approved") != "approved":
+    if doctor.role != "Doctor" or (doctor.role_status or "") != "approved":
         raise HTTPException(status_code=400, detail="Select an approved doctor.")
-    if nurse.role != "Nurse" or (nurse.role_status or "approved") != "approved":
+    if nurse.role != "Nurse" or (nurse.role_status or "") != "approved":
         raise HTTPException(status_code=400, detail="Select an approved nurse.")
 
     existing = (
@@ -140,6 +154,8 @@ def admin_create_doctor_nurse_assignment(
 
     assignment = models.DoctorNurseAssignment(doctor_id=doctor.id, nurse_id=nurse.id)
     db.add(assignment)
+    db.flush()
+    models.audit(db, "Assignment created", admin.id, assignment.id)
     db.commit()
     db.refresh(assignment)
     return {
@@ -156,6 +172,7 @@ def admin_delete_doctor_nurse_assignment(
     assignment = db.query(models.DoctorNurseAssignment).filter(models.DoctorNurseAssignment.id == assignment_id).first()
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found.")
+    models.audit(db, "Assignment removed", admin.id, assignment.id)
     db.delete(assignment)
     db.commit()
     return {"ok": True, "message": "Nurse unassigned from doctor."}
@@ -175,51 +192,13 @@ def admin_cases(db: Session = Depends(get_db), admin: User = Depends(require_adm
 
 @router.get("/audit-log")
 def admin_audit_log(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    events = []
-    for user in db.query(User).order_by(User.id.desc()).limit(20).all():
-        events.append(
-            {
-                "type": "User",
-                "title": f"{user.role} account: {user.full_name}",
-                "description": f"Approval status: {(user.role_status or 'approved').title()}",
-                "created_at": user.created_at,
-            }
-        )
-
-    predictions = (
-        db.query(models.PredictionLog)
-        .order_by(models.PredictionLog.created_at.desc(), models.PredictionLog.id.desc())
-        .limit(20)
-        .all()
-    )
-    for row in predictions:
-        events.append(
-            {
-                "type": "Prediction",
-                "title": f"Case #{row.id}: {patient_display_name(row)}",
-                "description": (
-                    f"{normalize_risk_level(row.risk_level)} risk, "
-                    f"{round(float(row.risk_probability or 0) * 100)}% probability"
-                    + (" (legacy model)" if row.model_version is None else f" (model {row.model_version})")
-                ),
-                "created_at": row.created_at,
-            }
-        )
-
-    escalations = (
-        db.query(models.CaseEscalation)
-        .order_by(models.CaseEscalation.created_at.desc(), models.CaseEscalation.id.desc())
-        .limit(20)
-        .all()
-    )
-    for row in escalations:
-        events.append(
-            {
-                "type": "Escalation",
-                "title": f"Escalation #{row.id} for case #{row.case_id}",
-                "description": row.doctor_decision or row.status or "Escalated to doctor",
-                "created_at": row.reviewed_at or row.created_at,
-            }
-        )
-
-    return sorted(events, key=lambda item: timestamp_sort_value(item["created_at"]), reverse=True)[:40]
+    rows = db.query(models.AuditEvent).order_by(models.AuditEvent.id.desc()).limit(100).all()
+    return [
+        {
+            "type": row.action,
+            "title": f"Account #{row.actor_id}" if row.actor_id else "System",
+            "description": f"Record #{row.subject_id}" if row.subject_id is not None else "Account event",
+            "created_at": row.created_at,
+        }
+        for row in rows
+    ]

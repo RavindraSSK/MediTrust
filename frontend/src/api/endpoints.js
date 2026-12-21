@@ -6,8 +6,8 @@ export const loginUser = (email, password) => api.post("/auth/login", { email, p
 export const fetchMe = () => api.get("/auth/me");
 export const requestPasswordReset = (email) => api.post("/auth/request-reset", { email }, { auth: false });
 export const verifyResetCode = (email, code) => api.post("/auth/verify-reset-code", { email, code }, { auth: false });
-export const resetPassword = (email, newPassword) =>
-  api.post("/auth/reset-password", { email, new_password: newPassword }, { auth: false });
+export const resetPassword = (email, newPassword, resetToken) =>
+  api.post("/auth/reset-password", { email, new_password: newPassword, reset_token: resetToken }, { auth: false });
 export const changePassword = (currentPassword, newPassword) =>
   api.post("/auth/change-password", { current_password: currentPassword, new_password: newPassword });
 
@@ -25,9 +25,9 @@ export const fetchExplainability = (caseId) => api.get(`/cases/${caseId}/explain
 
 // ---------------------------------------------------------------- patients
 export const fetchRecentPatients = (limit = 5) => api.get(`/patients/recent?limit=${limit}`);
-export const searchPatients = (query) => api.get(`/patients/search?q=${encodeURIComponent(query)}`);
+export const searchPatients = (query) => api.post("/patients/search", { q: query });
 export const fetchPatientRecords = (firstName, lastName) =>
-  api.get(`/patients/records?first_name=${encodeURIComponent(firstName)}&last_name=${encodeURIComponent(lastName)}`);
+  api.post("/patients/records", { first_name: firstName, last_name: lastName });
 
 // ---------------------------------------------------------------- admin
 export const fetchAdminUsers = () => api.get("/admin/users");

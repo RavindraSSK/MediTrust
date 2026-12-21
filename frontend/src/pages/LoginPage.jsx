@@ -22,13 +22,13 @@ export default function LoginPage() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setMessage("");
-    if (!email.trim() || !password.trim()) {
+    if (!email.trim() || !password) {
       setMessage("Please enter your work email and password.");
       return;
     }
     setBusy(true);
     try {
-      const result = await login(email.trim(), password.trim());
+      const result = await login(email.trim(), password);
       if (!result.ok) {
         setMessage(result.message || "Invalid email or password.");
         return;
@@ -69,10 +69,6 @@ export default function LoginPage() {
         <PasswordField id="password" label="Password" value={password} onChange={setPassword} withIcon />
 
         <div className="utility-row">
-          <label className="remember">
-            <input type="checkbox" id="rememberMe" defaultChecked />
-            <span>Remember me</span>
-          </label>
           <Link to="/forgot-password" className="text-link">
             Forgot Password?
           </Link>
@@ -97,7 +93,7 @@ export default function LoginPage() {
       <div className="section-line" />
       <div className="trust-row">
         <p>Authorized healthcare personnel only</p>
-        <p>Session monitoring enabled</p>
+        <p>Sign out when you finish using this tab.</p>
       </div>
       <div className="section-line" />
       <div className="demo-row">

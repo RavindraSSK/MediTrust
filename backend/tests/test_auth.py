@@ -79,7 +79,10 @@ def test_universal_admin_cannot_be_demoted_or_deleted(client, admin_token):
     )
 
 
-def test_change_password_uses_token_identity(client, doctor_token):
+def test_change_password_uses_token_identity(client, admin_token):
+    from conftest import _create_approved_user
+
+    doctor_token = _create_approved_user(client, admin_token, "pwchange@example.com", "Doctor@2026", "Doctor")
     wrong = client.post(
         "/auth/change-password",
         json={"current_password": "wrong", "new_password": "Doctor@2027"},
@@ -100,13 +103,8 @@ def test_change_password_uses_token_identity(client, doctor_token):
         headers=auth_header(doctor_token),
     ).json()
     assert ok["ok"] is True
-    assert login(client, "doctor@example.com", "Doctor@2027")["ok"] is True
-    # restore for the other tests
-    client.post(
-        "/auth/change-password",
-        json={"current_password": "Doctor@2027", "new_password": "Doctor@2026"},
-        headers=auth_header(doctor_token),
-    )
+    assert login(client, "pwchange@example.com", "Doctor@2027")["ok"] is True
+    assert client.get("/auth/me", headers=auth_header(doctor_token)).status_code == 401
 
 
 def test_login_rate_limit_returns_429_after_repeated_failures(client):
@@ -123,30 +121,63 @@ def test_login_rate_limit_returns_429_after_repeated_failures(client):
     assert "Retry-After" in response.headers
 
 
-def test_password_reset_flow_with_logged_code(client, monkeypatch):
-    from app import otp_service
+def test_password_reset_requires_one_time_proof(client, monkeypatch):
+    from app.routers import auth
 
+    email = "reset@example.com"
+    captured = []
+    monkeypatch.setattr(auth, "send_reset_code_email", lambda address, code: captured.append(code))
     client.post(
         "/auth/register",
-        json={"first_name": "Re", "last_name": "Set", "email": "reset@example.com", "password": "Reset@2026"},
+        json={"first_name": "Re", "last_name": "Set", "email": email, "password": "Reset@2026"},
     )
-    captured = {}
-    original = otp_service.otp_store.generate_code
+    request = "/auth/request-reset"
+    verify = "/auth/verify-reset-code"
+    reset = "/auth/reset-password"
+    reply = client.post(request, json={"email": email}).json()
+    assert reply["ok"] and reply == client.post(request, json={"email": "missing@example.com"}).json()
+    assert reply == client.post(request, json={"email": email}).json()
+    assert len(captured) == 1
+    proof = {"email": email, "code": captured[0]}
+    response = client.post(verify, json=proof)
+    assert response.headers["cache-control"] == "no-store"
+    token = response.json()["reset_token"]
+    assert token and not client.post(verify, json=proof).json()["ok"]
+    payload = {"email": email, "new_password": "Reset@2027"}
+    assert client.post(reset, json=payload).status_code == 422
+    assert not client.post(reset, json={**payload, "reset_token": "x" * 43}).json()["ok"]
+    payload["reset_token"] = token
+    assert client.post(reset, json=payload).json()["ok"]
+    assert not client.post(reset, json=payload).json()["ok"]
 
-    def capture(email, ttl_minutes=10):
-        code = original(email, ttl_minutes)
-        captured["code"] = code
-        return code
 
-    monkeypatch.setattr(otp_service.otp_store, "generate_code", capture)
-    assert client.post("/auth/request-reset", json={"email": "reset@example.com"}).json()["ok"] is True
-    assert (
-        client.post("/auth/verify-reset-code", json={"email": "reset@example.com", "code": "000000"}).json()["ok"]
-        is False
+def test_password_reset_attempt_limit_and_expiry(client, monkeypatch):
+    from app import otp_service
+    from app.routers import auth
+
+    captured = []
+    monkeypatch.setattr(auth, "send_reset_code_email", lambda address, code: captured.append(code))
+    email = "bounded@example.com"
+    client.post(
+        "/auth/register",
+        json={"first_name": "Test", "last_name": "Case", "email": email, "password": "Reset@2026"},
     )
-    assert client.post("/auth/verify-reset-code", json={"email": "reset@example.com", "code": captured["code"]}).json()[
-        "ok"
-    ]
-    assert client.post(
-        "/auth/reset-password", json={"email": "reset@example.com", "new_password": "Reset@2027"}
-    ).json()["ok"]
+    now = 2000000000
+    monkeypatch.setattr(otp_service, "time", lambda: now)
+
+    def verify(code):
+        return client.post("/auth/verify-reset-code", json={"email": email, "code": code}).json()
+
+    client.post("/auth/request-reset", json={"email": email})
+    for _ in range(5):
+        assert not verify("000000")["ok"]
+    assert not verify(captured[-1])["ok"]
+    now += 121
+    client.post("/auth/request-reset", json={"email": email})
+    now += 601
+    assert not verify(captured[-1])["ok"]
+    client.post("/auth/request-reset", json={"email": email})
+    token = verify(captured[-1])["reset_token"]
+    now += 301
+    payload = {"email": email, "new_password": "Reset@2027", "reset_token": token}
+    assert not client.post("/auth/reset-password", json=payload).json()["ok"]

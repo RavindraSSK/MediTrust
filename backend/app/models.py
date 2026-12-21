@@ -92,3 +92,26 @@ class CaseEscalation(Base):
     doctor_note = Column(String, nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class AccessSession(Base):
+    __tablename__ = "access_sessions"
+    session_id = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    credential_version = Column(String(64), nullable=False)
+    expires_at = Column(Integer, nullable=False, index=True)
+
+
+class AuditEvent(Base):
+    """Opaque record references survive account deletion. Never store free text here."""
+
+    __tablename__ = "audit_events"
+    id = Column(Integer, primary_key=True)
+    actor_id = Column(Integer, nullable=True)
+    action = Column(String(48), nullable=False)
+    subject_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+def audit(db, action: str, actor_id: int | None = None, subject_id: int | None = None):
+    db.add(AuditEvent(action=action, actor_id=actor_id, subject_id=subject_id))

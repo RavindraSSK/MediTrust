@@ -23,6 +23,19 @@ const LOCAL_DEV_ORIGINS = new Set([
 export const TOKEN_KEY = "meditrust_token";
 export const USER_KEY = "meditrust_user";
 
+// Delete credentials left by older versions without reusing them.
+try {
+  [TOKEN_KEY, USER_KEY, "mt_user_email", "mt_user_role", "mt_user_name", "mt_logged_in"]
+    .forEach((key) => localStorage.removeItem(key));
+} catch {
+  /* Persistent storage may be disabled. */
+}
+try {
+  sessionStorage.removeItem("meditrust_reset_flow");
+} catch {
+  /* Session storage may be disabled. */
+}
+
 function resolveApiBase() {
   const configured = (import.meta.env.VITE_API_BASE || "").trim();
   if (configured) {
@@ -51,7 +64,7 @@ export class ApiError extends Error {
 
 export function getStoredToken() {
   try {
-    return localStorage.getItem(TOKEN_KEY) || "";
+    return sessionStorage.getItem(TOKEN_KEY) || "";
   } catch {
     return "";
   }
@@ -59,7 +72,7 @@ export function getStoredToken() {
 
 export function getStoredUser() {
   try {
-    const raw = localStorage.getItem(USER_KEY);
+    const raw = sessionStorage.getItem(USER_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -68,8 +81,8 @@ export function getStoredUser() {
 
 export function storeSession(token, user) {
   try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+    if (token) sessionStorage.setItem(TOKEN_KEY, token);
+    if (user) sessionStorage.setItem(USER_KEY, JSON.stringify(user));
   } catch {
     /* storage unavailable (private mode) */
   }
@@ -77,9 +90,9 @@ export function storeSession(token, user) {
 
 export function clearSession() {
   try {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-    ["mt_user_email", "mt_user_role", "mt_user_name", "mt_logged_in"].forEach((key) => localStorage.removeItem(key));
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(USER_KEY);
+    ["mt_user_email", "mt_user_role", "mt_user_name", "mt_logged_in"].forEach((key) => sessionStorage.removeItem(key));
   } catch {
     /* ignore */
   }
@@ -122,7 +135,7 @@ export async function apiFetch(path, { method = "GET", body, auth = true, header
     }
   }
 
-  if (response.status === 401 && auth && token) {
+  if (response.status === 401 && auth && token && token === getStoredToken()) {
     window.dispatchEvent(new CustomEvent("meditrust:unauthorized"));
   }
 

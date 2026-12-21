@@ -66,10 +66,15 @@ class ForgotPasswordIn(BaseModel):
 
 class VerifyResetCodeIn(BaseModel):
     email: EmailStr
-    code: str
+    code: str = Field(pattern=r"^[0-9]{6}$", repr=False)
+
+
+class VerifyResetCodeOut(GenericMessageOut):
+    reset_token: str | None = Field(default=None, repr=False)
 
 
 class ResetPasswordIn(BaseModel):
+    reset_token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$", repr=False)
     email: EmailStr
     new_password: str
 

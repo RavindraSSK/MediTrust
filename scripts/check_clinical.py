@@ -37,10 +37,21 @@ def check_viewport(browser, url, width, height):
                    "Access-Control-Allow-Methods": "GET,POST,OPTIONS"}
         if req.method == "OPTIONS":
             return route.fulfill(status=204, headers=headers)
+        if path.startswith("/auth/") and "reset" in path:
+            assert "authorization" not in req.headers
+            if path == "/auth/verify-reset-code":
+                assert req.post_data_json["code"] == "123456"
+                return route.fulfill(json={"ok":True,"reset_token":"t"*43},headers=headers)
+            if path == "/auth/reset-password":
+                assert req.post_data_json["reset_token"] == "t"*43
+                assert req.post_data_json["new_password"] == "SyntheticOnly!44"
+            return route.fulfill(json={"ok":True},headers=headers)
         token = f"synthetic-{user['role']}"
         if path == "/auth/login" and req.method == "POST":
             assert req.post_data_json["email"] == user["email"]
             return route.fulfill(json=dict(ok=True, access_token=token, user=user), headers=headers)
+        if path == "/auth/logout" and req.method == "POST":
+            return route.fulfill(json={"ok": True}, headers=headers)
         if req.headers.get("authorization") != f"Bearer {token}":
             errors.append(f"Missing or stale synthetic authorization on {path}")
             return route.fulfill(status=401, json={}, headers=headers)
@@ -105,7 +116,17 @@ def check_viewport(browser, url, width, height):
         assert not errors, errors
 
     try:
-        page.goto(url + "/login")
+        page.goto(url + "/forgot-password")
+        find("#email").fill("recovery@example.com")
+        find("#sendResetCodeBtn").click()
+        find("#code").fill("123456")
+        find("#verifyResetCodeBtn").click()
+        find("#newPassword").fill("SyntheticOnly!44")
+        find("#confirmPassword").fill("SyntheticOnly!44")
+        assert "t"*43 not in page.url + page.evaluate("JSON.stringify([localStorage,sessionStorage])")
+        find("#resetPasswordForm button[type=submit]").click()
+        expect(page).to_have_url(url + "/login")
+        print(f"{width}px: simulated password recovery and token isolation passed")
         login("Nurse")
         page.goto(url + "/assessment")
         page.get_by_role("button", name="Load sample case").click()

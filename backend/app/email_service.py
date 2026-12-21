@@ -8,7 +8,6 @@ from email.utils import formataddr
 logger = logging.getLogger(__name__)
 
 EMAIL_SENT = "email"
-EMAIL_LOGGED = "log"
 
 
 class EmailDeliveryError(RuntimeError):
@@ -38,20 +37,6 @@ def _env_int(name: str, default: int) -> int:
         return int(raw)
     except ValueError:
         return default
-
-
-def _log_reset_code(email: str, code: str) -> None:
-    logger.warning(
-        "MediTrust password reset fallback for %s: reset code %s (expires in 10 minutes).",
-        email,
-        code,
-    )
-    print("\n" + "=" * 60)
-    print("MediTrust Password Reset")
-    print(f"To: {email}")
-    print(f"Reset code: {code}")
-    print("This code expires in 10 minutes.")
-    print("=" * 60 + "\n")
 
 
 def _build_message(recipient_email: str, sender_email: str, code: str) -> EmailMessage:
@@ -85,12 +70,10 @@ def send_reset_code_email(email: str, code: str) -> str:
     smtp_use_tls = _env_flag("SMTP_USE_TLS", True)
     smtp_use_ssl = _env_flag("SMTP_USE_SSL", False)
     smtp_timeout = _env_int("SMTP_TIMEOUT_SECONDS", 20)
-    fallback_to_log = _env_flag("SMTP_FALLBACK_TO_LOG", True)
 
+    if not smtp_use_ssl and not smtp_use_tls:
+        raise EmailDeliveryError("Encrypted SMTP is required.")
     if not smtp_host or not smtp_from_email:
-        if fallback_to_log:
-            _log_reset_code(email, code)
-            return EMAIL_LOGGED
         raise EmailDeliveryError("SMTP is not configured.")
 
     if bool(smtp_user) != bool(smtp_password):
@@ -115,9 +98,7 @@ def send_reset_code_email(email: str, code: str) -> str:
                 if smtp_user:
                     server.login(smtp_user, smtp_password)
                 server.send_message(message)
-    except Exception as exc:
-        logger.exception("Failed to send password reset email to %s", email)
-        raise EmailDeliveryError("Unable to send reset code email.") from exc
+    except Exception:
+        raise EmailDeliveryError("Unable to send reset code email.") from None
 
-    logger.info("Password reset email sent to %s", email)
     return EMAIL_SENT
