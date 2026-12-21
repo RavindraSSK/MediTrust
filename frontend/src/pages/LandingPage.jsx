@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
 import cases from "./demo-cases.json";
 import "./landing.css";
@@ -48,12 +47,15 @@ function Snapshot({ selected, select }) {
         ))}
         <p className="mh-caption">Baseline {percent(item.baseline)} · Showing 3 of 13 contributions</p>
       </div>
+      <Link className="mh-open" to={"/demo?case=" + selected}>Open case 0{options.indexOf(selected)+1} →</Link>
     </section>
   );
 }
 
 export default function LandingPage() {
-  const [selected, select] = useState("high");
+  const [params, setParams] = useSearchParams();
+  const selected = options.includes(params.get("case")) ? params.get("case") : "high";
+  const select = key => setParams({ case: key }, { replace: true, preventScrollReset: true });
   const { isAuthenticated, dashboardPath } = useAuth();
   if (isAuthenticated) return <Navigate to={dashboardPath} replace />;
   return (
@@ -74,7 +76,7 @@ export default function LandingPage() {
               <h1>What drives a<br/><em>cardiac risk score?</em></h1>
               <p className="mh-deck">Follow a synthetic case from nurse intake to doctor review. See how a model estimates coronary artery disease risk, what moved the score, and where the evidence comes from.</p>
               <div className="mh-actions">
-                <Link to="/demo" state={{ scenario: selected }} className="mh-cta">Explore demo <span aria-hidden="true">→</span></Link>
+                <Link to={"/demo?case=" + selected} className="mh-cta">Explore demo <span aria-hidden="true">→</span></Link>
                 <span>Case 0{options.indexOf(selected)+1} · No login required</span>
               </div>
               <p className="mh-note">Educational simulation only. Not validated for clinical use.</p>

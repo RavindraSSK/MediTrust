@@ -90,3 +90,8 @@
   .mh-grid{padding:32px 0}
 }
 @media(prefers-reduced-motion:no-preference){.mh-ring circle+circle{transition:stroke-dasharray .35s ease}}
+
+.mt-home .mh-open{display:none}
+@media(max-width:900px){
+  .mt-home .mh-open{display:block;text-align:center;background:#1056b5;color:white;font-weight:700;padding:14px;border-radius:12px;margin-top:14px}
+}

@@ -64,7 +64,8 @@ function Evidence({ sources }) {
 export default function DemoPreviewPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const scenario = location.state?.scenario;
+  useEffect(() => { window.scrollTo(0, 0); }, []);
+  const scenario = new URLSearchParams(location.search).get("case");
   const [{id, step}, setState] = useState(() =>
     choices.some(([key]) => key === scenario) ? { id: scenario, step: 0 } : restore()
   );
@@ -101,7 +102,7 @@ export default function DemoPreviewPage() {
   ];
   return <div className="mt-demo">
     <header><div className="mt-wrap mt-flex">
-      <Link className="mt-logo" to="/"><img width="34" height="34" src="/mark.svg" alt="" />MediTrust</Link>
+      <Link className="mt-logo" to={"/?case=" + id}><img width="34" height="34" src="/mark.svg" alt="" />MediTrust</Link>
       <div className="mt-flex"><a href="https://github.com/RavindraSSK/MediTrust" target="_blank" rel="noreferrer">GitHub ↗</a>
       <Link to="/login">Clinician sign in</Link></div>
     </div></header>
