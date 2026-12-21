@@ -51,7 +51,7 @@ def serialize_user(user: User) -> dict:
         "last_name": user.last_name,
         "email": user.email,
         "role": user.role,
-        "role_status": getattr(user, "role_status", "approved") or "approved",
+        "role_status": getattr(user, "role_status", "pending") or "pending",
         "hospital_name": user.hospital_name,
         "created_at": getattr(user, "created_at", None),
         "last_login_at": getattr(user, "last_login_at", None),

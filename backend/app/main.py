@@ -24,7 +24,7 @@ from .migrations import run_migrations
 from .ml_service import InvalidClinicalInputError, ModelNotLoadedError, model_service
 from .models import User
 from .observability import APP_INFO, RequestContextMiddleware, configure_logging
-from .password_utils import hash_password, verify_password
+from .password_utils import hash_password
 from .routers import admin, auth, health, model, predictions, rag
 
 configure_logging(settings.log_level, settings.log_json)
@@ -36,21 +36,19 @@ UNIVERSAL_ADMIN_STATUS = "approved"
 
 def ensure_universal_admin(db: Session) -> None:
     """
-    Seed (or repair) the universal admin account. The password is only ever
-    (re)set from ADMIN_PASSWORD; when it is unset and the account does not
-    exist, a one-time password is generated.
+    Seed (or repair) the universal admin account. ADMIN_PASSWORD is used on first creation only.
     """
     admin_email = settings.admin_email
     env_password = settings.admin_password or None
     admin = db.query(User).filter(User.email == admin_email).first()
 
     if not admin:
+        if settings.is_production and not env_password:
+            raise RuntimeError("Set ADMIN_PASSWORD before creating the first administrator.")
         password = env_password or secrets.token_urlsafe(16)
         if not env_password:
             logger.warning(
-                "ADMIN_PASSWORD is not set. Generated a one-time admin password for %s "
-                "(set ADMIN_PASSWORD and restart to control this credential)",
-                admin_email,
+                "Admin created without sign-in credentials. Use configured email recovery to set a password."
             )
         admin = User(
             full_name="MediTrust Admin",
@@ -64,7 +62,7 @@ def ensure_universal_admin(db: Session) -> None:
         )
         db.add(admin)
         db.commit()
-        logger.info("Seeded universal admin account %s", admin_email)
+        logger.info("Seeded universal admin account")
         return
 
     changed = False
@@ -74,10 +72,6 @@ def ensure_universal_admin(db: Session) -> None:
     if (admin.role_status or "").lower() != UNIVERSAL_ADMIN_STATUS:
         admin.role_status = UNIVERSAL_ADMIN_STATUS
         changed = True
-    if env_password and not verify_password(env_password, admin.password_hash):
-        admin.password_hash = hash_password(env_password)
-        changed = True
-        logger.info("Rotated universal admin password from ADMIN_PASSWORD")
     if changed:
         db.commit()
 
@@ -122,6 +116,7 @@ def create_app() -> FastAPI:
             "retrieval-augmented clinical context layer. Decision support only."
         ),
         lifespan=lifespan,
+        openapi_url=None if settings.is_production else "/openapi.json",
     )
 
     # Request context (logging/metrics) sits inside CORS so error responses keep CORS headers.
@@ -148,7 +143,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(ModelNotLoadedError)
     async def model_missing_handler(request: Request, exc: ModelNotLoadedError):
-        return JSONResponse(status_code=503, content={"detail": f"Risk model unavailable: {exc}"})
+        return JSONResponse(status_code=503, content={"detail": "Risk model unavailable."})
 
     @app.exception_handler(RequestValidationError)
     async def validation_handler(request: Request, exc: RequestValidationError):

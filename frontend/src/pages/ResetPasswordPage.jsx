@@ -1,50 +1,26 @@
 import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
-import { resetPassword, verifyResetCode } from "../api/endpoints.js";
+import { resetPassword } from "../api/endpoints.js";
 import AuthShell from "../components/AuthShell.jsx";
 import FormMessage from "../components/FormMessage.jsx";
 import PasswordField from "../components/PasswordField.jsx";
 import PasswordRulesList from "../components/PasswordRulesList.jsx";
 import { getPasswordValidationMessage, isPasswordValid } from "../lib/passwordRules.js";
-import { RESET_FLOW_KEY } from "./ForgotPasswordPage.jsx";
+import { useAuth } from "../auth/AuthContext.jsx";
 
-function loadVerifiedContext() {
-  try {
-    const parsed = JSON.parse(sessionStorage.getItem(RESET_FLOW_KEY) || "null");
-    return parsed?.verified && parsed?.email ? parsed : null;
-  } catch {
-    sessionStorage.removeItem(RESET_FLOW_KEY);
-    return null;
-  }
-}
-
-export default function ResetPasswordPage() {
+export default function ResetPasswordPage({ email, resetToken, onFinish }) {
   const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const [context, setContext] = useState(() => loadVerifiedContext());
-  const [email, setEmail] = useState(() => context?.email || params.get("email")?.trim().toLowerCase() || "");
-  const [code, setCode] = useState("");
+  const { logout } = useAuth();
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
-  const [banner, setBanner] = useState(() =>
-    context?.email
-      ? { text: "Verification complete. Create a new password to finish resetting your account.", tone: "success" }
-      : null
-  );
   const [busy, setBusy] = useState(false);
-
-  const isVerifiedFlow = Boolean(context?.verified && context?.email === email.trim().toLowerCase());
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (busy || !resetToken) return;
     setMessage("");
-    const target = email.trim().toLowerCase();
-    if (!target || !newPassword || !confirmPassword || (!isVerifiedFlow && !code.trim())) {
-      setMessage("Please complete all fields.");
-      return;
-    }
     if (newPassword !== confirmPassword) {
       setMessage("Passwords do not match.");
       return;
@@ -55,54 +31,30 @@ export default function ResetPasswordPage() {
     }
     setBusy(true);
     try {
-      if (!isVerifiedFlow) {
-        const verify = await verifyResetCode(target, code.trim());
-        if (!verify.ok) {
-          setMessage(verify.message || "Invalid reset code.");
-          return;
-        }
-      }
-      const out = await resetPassword(target, newPassword);
-      if (!out.ok) {
-        if (isVerifiedFlow && /verification required/i.test(out.message || "")) {
-          sessionStorage.removeItem(RESET_FLOW_KEY);
-          setContext(null);
-          setBanner({ text: "Verification expired. Enter your 6-digit code again to continue.", tone: "warning" });
-          setMessage("Verification expired. Please enter the latest reset code.");
-          return;
-        }
-        setMessage(out.message || "Reset failed.");
+      const result = await resetPassword(email, newPassword, resetToken);
+      if (!result.ok) {
+        onFinish("Reset unsuccessful. Request a fresh code and try again.");
         return;
       }
-      sessionStorage.removeItem(RESET_FLOW_KEY);
-      window.alert("Password reset successful. Please log in.");
+      onFinish();
+      logout();
+      window.alert("Password updated. Sign in again.");
       navigate("/login", { replace: true });
     } catch {
-      setMessage("Unable to reset password.");
-    } finally {
-      setBusy(false);
+      onFinish("The reset could not be confirmed. Try signing in or request a new code.");
     }
   };
 
   return (
-    <AuthShell title="Reset Password" subtitle="Complete verification and create a new password for your account.">
+    <AuthShell title="Reset Password" subtitle="Email verified. Set your new password in this tab.">
       <form id="resetPasswordForm" className="login-form" noValidate onSubmit={handleSubmit}>
-        {banner ? <div id="resetFlowBanner" className={`flow-banner is-${banner.tone}`}>{banner.text}</div> : null}
         <div className="field">
-          <label htmlFor="email">Work Email</label>
+          <label htmlFor="email">Work email</label>
           <div className="input-wrap">
-            <input type="email" id="email" placeholder="Enter your work email" value={email} readOnly={Boolean(context?.email)} onChange={(event) => setEmail(event.target.value)} required />
+            <input type="email" id="email" autoComplete="username" value={email} readOnly />
           </div>
         </div>
-        {!isVerifiedFlow ? (
-          <div id="resetCodeField" className="field">
-            <label htmlFor="code">Reset Code</label>
-            <div className="input-wrap">
-              <input type="text" id="code" placeholder="Enter 6-digit code" value={code} onChange={(event) => setCode(event.target.value)} required />
-            </div>
-          </div>
-        ) : null}
-        <PasswordField id="newPassword" label="New Password" placeholder="8 to 12 characters" value={newPassword} onChange={setNewPassword} autoComplete="new-password">
+        <PasswordField id="newPassword" label="New Password" placeholder="8 to 64 characters" value={newPassword} onChange={setNewPassword} autoComplete="new-password">
           <PasswordRulesList password={newPassword} />
         </PasswordField>
         <PasswordField id="confirmPassword" label="Confirm New Password" placeholder="Re-enter new password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" />
@@ -114,9 +66,9 @@ export default function ResetPasswordPage() {
       <div className="section-line" />
       <div className="secondary-row">
         <p>
-          Back to account access?{" "}
+          Cancel reset and{" "}
           <Link to="/login" className="text-link strong-link">
-            Login
+            sign in
           </Link>
         </p>
       </div>

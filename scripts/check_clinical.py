@@ -41,6 +41,8 @@ def check_viewport(browser, url, width, height):
         if path == "/auth/login" and req.method == "POST":
             assert req.post_data_json["email"] == user["email"]
             return route.fulfill(json=dict(ok=True, access_token=token, user=user), headers=headers)
+        if path == "/auth/logout" and req.method == "POST":
+            return route.fulfill(json={"ok": True}, headers=headers)
         if req.headers.get("authorization") != f"Bearer {token}":
             errors.append(f"Missing or stale synthetic authorization on {path}")
             return route.fulfill(status=401, json={}, headers=headers)

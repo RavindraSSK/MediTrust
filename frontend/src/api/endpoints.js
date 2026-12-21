@@ -6,8 +6,8 @@ export const loginUser = (email, password) => api.post("/auth/login", { email, p
 export const fetchMe = () => api.get("/auth/me");
 export const requestPasswordReset = (email) => api.post("/auth/request-reset", { email }, { auth: false });
 export const verifyResetCode = (email, code) => api.post("/auth/verify-reset-code", { email, code }, { auth: false });
-export const resetPassword = (email, newPassword) =>
-  api.post("/auth/reset-password", { email, new_password: newPassword }, { auth: false });
+export const resetPassword = (email, newPassword, resetToken) =>
+  api.post("/auth/reset-password", { email, new_password: newPassword, reset_token: resetToken }, { auth: false });
 export const changePassword = (currentPassword, newPassword) =>
   api.post("/auth/change-password", { current_password: currentPassword, new_password: newPassword });
 

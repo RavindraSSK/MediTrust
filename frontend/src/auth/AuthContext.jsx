@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 
-import { clearSession, getStoredToken, getStoredUser, storeSession } from "../api/client.js";
+import { API_BASE, clearSession, getStoredToken, getStoredUser, storeSession } from "../api/client.js";
 import { fetchMe, loginUser } from "../api/endpoints.js";
 
 const AuthContext = createContext(null);
@@ -44,6 +44,13 @@ export function AuthProvider({ children }) {
   }, [token]);
 
   const logout = useCallback(() => {
+    const current = tokenRef.current;
+    if (current) {
+      // Clear local state even while offline. A late response must not affect the next login.
+      void fetch(API_BASE + "/auth/logout", {
+        method: "POST", headers: { Authorization: "Bearer " + current }, keepalive: true,
+      }).catch(() => {});
+    }
     tokenRef.current = "";
     clearSession();
     setToken("");

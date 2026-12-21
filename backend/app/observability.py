@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import sys
 import time
 import uuid
@@ -51,8 +50,6 @@ RAG_INDEX_PASSAGES = Gauge("meditrust_rag_index_passages", "Passages in the RAG 
 RAG_GENERATIONS = Counter("meditrust_rag_generations_total", "Clinical context generations", ["mode"])
 LLM_FAILURES = Counter("meditrust_llm_failures_total", "LLM calls that failed or were rejected", ["reason"])
 APP_INFO = Gauge("meditrust_app_info", "Application build information", ["version", "environment"])
-
-_ID_SEGMENT = re.compile(r"/\d+(?=/|$)")
 
 
 class RequestIdFilter(logging.Filter):
@@ -104,7 +101,7 @@ def path_template(request: Request) -> str:
     path = getattr(route, "path", None)
     if path:
         return path
-    return _ID_SEGMENT.sub("/{id}", request.url.path)
+    return "/unmatched"
 
 
 class RequestContextMiddleware(BaseHTTPMiddleware):
@@ -114,7 +111,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         self.logger = logging.getLogger("meditrust.request")
 
     async def dispatch(self, request: Request, call_next):
-        request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:16]
+        request_id = uuid.uuid4().hex[:16]
         token = request_id_ctx.set(request_id)
         started = time.perf_counter()
         status_code = 500
@@ -123,6 +120,9 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             response = await call_next(request)
             status_code = response.status_code
             response.headers["X-Request-ID"] = request_id
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["X-Content-Type-Options"] = "nosniff"
             return response
         finally:
             duration = time.perf_counter() - started
@@ -133,14 +133,15 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                 REQUEST_LATENCY.labels(request.method, template).observe(duration)
             if template not in {"/metrics", "/health", "/health/live", "/health/ready"}:
                 self.logger.info(
-                    "%s %s -> %s in %.1f ms",
+                    "%s %s -> %s in %.1f ms actor=%s",
                     request.method,
-                    request.url.path,
+                    template,
                     status_code,
                     duration * 1000,
+                    getattr(request.state, "actor_id", None),
                     extra={
                         "method": request.method,
-                        "path": request.url.path,
+                        "path": template,
                         "status": status_code,
                         "duration_ms": round(duration * 1000, 1),
                     },

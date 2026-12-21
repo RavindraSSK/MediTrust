@@ -23,7 +23,7 @@ export default function SignupPage() {
     event.preventDefault();
     setMessage("");
     const { firstName, lastName, email, role, hospitalName, password, confirmPassword } = form;
-    if (!firstName.trim() || !lastName.trim() || !email.trim() || !role || !password || !confirmPassword) {
+    if (!firstName.trim() || !lastName.trim() || !email.trim() || !["Doctor", "Nurse"].includes(role) || !password || !confirmPassword) {
       setMessage("Please complete all required fields.");
       return;
     }
@@ -49,7 +49,7 @@ export default function SignupPage() {
         setMessage(data.message || "Registration failed.");
         return;
       }
-      window.alert(data.message || "Account created successfully. Please log in.");
+      window.alert(data.message || "Request submitted. Access requires approval.");
       navigate("/login", { replace: true });
     } catch (error) {
       setMessage(error?.status ? errorMessage(error) : "Unable to connect to the server. Please try again.");
@@ -59,7 +59,7 @@ export default function SignupPage() {
   };
 
   return (
-    <AuthShell title="Create Clinician Account" subtitle="Register as authorized healthcare personnel to access MediTrust.">
+    <AuthShell title="Create Clinician Account" subtitle="Doctor and nurse requests require approval before sign-in.">
       <form id="signupForm" className="login-form" noValidate onSubmit={handleSubmit}>
         <div className="field">
           <label htmlFor="firstName">First Name</label>
@@ -86,7 +86,6 @@ export default function SignupPage() {
               <option value="">Select role</option>
               <option value="Doctor">Doctor</option>
               <option value="Nurse">Nurse</option>
-              <option value="Admin">Admin</option>
             </select>
           </div>
         </div>
@@ -97,7 +96,7 @@ export default function SignupPage() {
           </div>
         </div>
 
-        <PasswordField id="password" label="Password" placeholder="8 to 12 characters" value={form.password} onChange={(value) => setForm((c) => ({ ...c, password: value }))} autoComplete="new-password">
+        <PasswordField id="password" label="Password" placeholder="8 to 64 characters" value={form.password} onChange={(value) => setForm((c) => ({ ...c, password: value }))} autoComplete="new-password">
           <PasswordRulesList password={form.password} />
         </PasswordField>
         <PasswordField id="confirmPassword" label="Confirm Password" placeholder="Re-enter your password" value={form.confirmPassword} onChange={(value) => setForm((c) => ({ ...c, confirmPassword: value }))} autoComplete="new-password" />

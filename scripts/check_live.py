@@ -23,6 +23,38 @@ def check(browser):
         find("#loginBtn").click()
     expect(page).to_have_url(WEB + "/admin")
     admin = {"Authorization": "Bearer " + login.value.json()["access_token"]}
+
+    # Use independent real role tokens to verify that this exact case persists through handoff.
+    def request(method, path, headers=None, body=None):
+        response = page.request.fetch(API + path, method=method, headers=headers, data=body)
+        assert response.ok, (method, path, response.status)
+        return response.json()
+
+    def provision(role):
+        email = f"{role.lower()}{uuid4().hex[:8]}@example.com"
+        credentials = dict(email=email, password=role + "@2026")
+        request("POST", "/auth/register", body=dict(credentials, first_name=role, last_name="User", role=role))
+        users = request("GET", "/admin/users", admin)
+        uid = next(u["id"] for u in users if u["email"] == email)
+        request("PATCH", f"/admin/users/{uid}/role-status", admin, {"role_status": "approved"})
+        token = request("POST", "/auth/login", body=credentials)["access_token"]
+        return {"Authorization": "Bearer " + token}, credentials, uid
+
+    nurse, credentials, nurse_id = provision("Nurse")
+    doctor, _, doctor_id = provision("Doctor")
+    request("POST", "/admin/doctor-nurse-assignments", admin, {"nurse_id": nurse_id, "doctor_id": doctor_id})
+    page = browser.new_page(viewport={"width": 1440, "height": 950})
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    find = page.locator
+    page.goto(WEB + "/login")
+    find("#email").fill(credentials["email"])
+    find("#password").fill(credentials["password"])
+    with page.expect_response(lambda r: r.url == API + "/auth/login" and r.request.method == "POST") as ui_login:
+        find("#loginBtn").click()
+    expect(page).to_have_url(WEB + "/nurse")
+    assert not page.evaluate("localStorage.getItem('meditrust_token')")
+    ui_token = ui_login.value.json()["access_token"]
+
     page.goto(WEB + "/assessment")
     page.get_by_role("button", name="Load sample case").click()
     with page.expect_response(
@@ -72,23 +104,6 @@ def check(browser):
     print("Live assessment", data["model_version"], score, "13 SHAP factors,", len(sources), "sources")
     assert not errors, errors
 
-    # Use independent real role tokens to verify that this exact case persists through handoff.
-    def request(method, path, headers=None, body=None):
-        response = page.request.fetch(API + path, method=method, headers=headers, data=body)
-        assert response.ok, (method, path, response.status)
-        return response.json()
-
-    def provision(role):
-        email = f"{role.lower()}{uuid4().hex[:8]}@example.com"
-        credentials = dict(email=email, password=role + "@2026")
-        request("POST", "/auth/register", body=dict(credentials, first_name=role, last_name="User", role=role))
-        users = request("GET", "/admin/users", admin)
-        uid = next(u["id"] for u in users if u["email"] == email)
-        request("PATCH", f"/admin/users/{uid}/role-status", admin, {"role_status": "approved"})
-        token = request("POST", "/auth/login", body=credentials)["access_token"]
-        return {"Authorization": "Bearer " + token}
-
-    nurse, doctor = provision("Nurse"), provision("Doctor")
     case_id = data["case_id"]
     escalation = request("POST", f"/cases/{case_id}/escalate", nurse)
     assert escalation["ok"]
@@ -98,6 +113,12 @@ def check(browser):
     assert saved["case"]["status"] == "Reviewed" and saved["case"]["doctor_decision"] == decision["decision"]
     review = request("GET", f"/cases/{case_id}/explainability", doctor)
     assert review["clinical_context"]["generated_at"] == context["generated_at"]
+    with page.expect_response(lambda r: r.url == API + "/auth/logout" and r.request.method == "POST") as logged_out:
+        find("#logoutBtn").click()
+    assert logged_out.value.ok
+    assert page.request.get(API + "/auth/me", headers={"Authorization": "Bearer " + ui_token}).status == 401
+    assert not page.evaluate("sessionStorage.getItem('meditrust_token')")
+    print("Browser logout revoked session")
     print("Real API handoff and persisted evidence verified for case", case_id)
 
 

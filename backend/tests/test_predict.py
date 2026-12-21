@@ -58,6 +58,17 @@ def test_workflow_escalation_and_doctor_decision(client, nurse_token, doctor_tok
     queue = client.get("/cases/triage-queue", headers=auth_header(nurse_token)).json()
     assert any(item["id"] == case_id and item["priority"] == "Urgent" for item in queue)
 
+    assert client.get(f"/cases/{case_id}/explainability", headers=auth_header(doctor_token)).status_code == 404
+    assignment = client.post(
+        "/admin/doctor-nurse-assignments",
+        headers=auth_header(admin_token),
+        json={
+            "nurse_id": client.get("/auth/me", headers=auth_header(nurse_token)).json()["id"],
+            "doctor_id": client.get("/auth/me", headers=auth_header(doctor_token)).json()["id"],
+        },
+    )
+    assert assignment.status_code == 200
+
     # Doctors cannot escalate; nurses can, and only once.
     assert client.post(f"/cases/{case_id}/escalate", headers=auth_header(doctor_token)).status_code == 403
     first = client.post(f"/cases/{case_id}/escalate", headers=auth_header(nurse_token)).json()
@@ -90,6 +101,22 @@ def test_workflow_escalation_and_doctor_decision(client, nurse_token, doctor_tok
 
     audit = client.get("/admin/audit-log", headers=auth_header(admin_token)).json()
     assert any(e["type"] == "Escalation" for e in audit)
+    assert "Demo Patient" not in str(audit) and "Troponin" not in str(audit)
+    assert (
+        client.post(
+            f"/doctor/escalations/{escalation_id}/decision", json=body, headers=auth_header(doctor_token)
+        ).status_code
+        == 409
+    )
+    aid = assignment.json()["assignment"]["id"]
+    assert client.delete(f"/admin/doctor-nurse-assignments/{aid}", headers=auth_header(admin_token)).status_code == 200
+    assert client.get(f"/cases/{case_id}/explainability", headers=auth_header(doctor_token)).status_code == 404
+    assert (
+        client.post(
+            f"/doctor/escalations/{escalation_id}/decision", json=body, headers=auth_header(doctor_token)
+        ).status_code
+        == 404
+    )
 
 
 def test_low_risk_case_cannot_be_escalated(client, nurse_token):

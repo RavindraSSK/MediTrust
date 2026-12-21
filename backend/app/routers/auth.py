@@ -5,14 +5,14 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import get_db
-from ..email_service import EMAIL_LOGGED, EmailDeliveryError, send_reset_code_email
-from ..models import User
+from ..email_service import send_reset_code_email
+from ..models import AccessSession, User, audit
 from ..otp_service import otp_store
 from ..password_utils import hash_password, validate_password_for_bcrypt, verify_password
 from ..rate_limit import LoginRateLimiter
@@ -27,8 +27,9 @@ from ..schemas import (
     ResetPasswordIn,
     UserOut,
     VerifyResetCodeIn,
+    VerifyResetCodeOut,
 )
-from ..security import VALID_ROLES, create_access_token, get_current_user
+from ..security import ROLE_DOCTOR, ROLE_NURSE, create_access_token, get_current_user, revoke_sessions
 from ..serializers import compose_full_name, serialize_user
 
 logger = logging.getLogger(__name__)
@@ -47,9 +48,6 @@ def normalize_role(role: str | None) -> str:
 
 
 def get_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
     return request.client.host if request.client else "unknown"
 
 
@@ -60,14 +58,13 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
         return {"ok": False, "message": "Email already registered."}
 
     requested_role = normalize_role(data.role or "Doctor")
-    if requested_role not in VALID_ROLES:
+    if requested_role not in {ROLE_DOCTOR, ROLE_NURSE}:
         return {"ok": False, "message": "Unsupported role selected."}
 
     password, password_error = validate_password_for_bcrypt(data.password)
     if password_error:
         return {"ok": False, "message": password_error}
 
-    is_first_user = db.query(User).count() == 0
     user = User(
         full_name=compose_full_name(data.first_name, data.last_name),
         first_name=data.first_name.strip(),
@@ -75,15 +72,13 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
         email=email,
         password_hash=hash_password(password),
         role=requested_role,
-        role_status="approved" if is_first_user else "pending",
+        role_status="pending",
         hospital_name=(data.hospital_name or "").strip() or None,
     )
     db.add(user)
+    db.flush()
+    audit(db, "Registration", user.id)
     db.commit()
-    logger.info("Registered %s as %s (%s)", email, requested_role, user.role_status, extra={"event": "register"})
-
-    if user.role_status == "approved":
-        return {"ok": True, "message": "Account created successfully."}
     return {"ok": True, "message": "Account created. An admin must approve this role before login."}
 
 
@@ -106,12 +101,12 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == email).first()
     if not user or not verify_password(data.password, user.password_hash):
         login_rate_limiter.register_failure(rate_limit_key)
-        logger.info("Failed login for %s", email, extra={"event": "login_failed"})
+        logger.info("Failed login", extra={"event": "login_failed"})
         return {"ok": False, "message": "Invalid email or password."}
 
     login_rate_limiter.reset(rate_limit_key)
 
-    role_status = (getattr(user, "role_status", "approved") or "approved").lower()
+    role_status = (user.role_status or "").lower()
     if role_status != "approved":
         return {
             "ok": False,
@@ -123,11 +118,11 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
         }
 
     user.last_login_at = datetime.now(UTC)
+    token, expires_in = create_access_token(user, db)
+    audit(db, "Login", user.id)
     db.commit()
-
-    token, expires_in = create_access_token(user)
     profile = serialize_user(user)
-    logger.info("Login for %s (%s)", user.email, user.role, extra={"event": "login", "user": user.email})
+    logger.info("Login for %s (%s)", user.id, user.role, extra={"event": "login", "user": user.id})
     return {
         "ok": True,
         "message": "Login successful.",
@@ -150,54 +145,64 @@ def me(user: User = Depends(get_current_user)):
     return serialize_user(user)
 
 
+@router.post("/logout", response_model=GenericMessageOut)
+def logout(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.query(AccessSession).filter_by(session_id=request.state.session_id, user_id=user.id).delete()
+    audit(db, "Logout", user.id)
+    db.commit()
+    return {"ok": True, "message": "Signed out."}
+
+
+reset_limiter = LoginRateLimiter(max_attempts=30, window_seconds=600)
+
+
+def _allow_recovery(request: Request, action: str) -> bool:
+    ip = request.client.host if request.client else "unknown"
+    key = f"{action}:{ip}"
+    if reset_limiter.seconds_until_unblocked(key):
+        return False
+    reset_limiter.register_failure(key)
+    return True
+
+
 @router.post("/request-reset", response_model=GenericMessageOut)
-def request_reset(data: ForgotPasswordIn, db: Session = Depends(get_db)):
-    email = data.email.lower().strip()
-    user = db.query(User).filter(User.email == email).first()
-    if not user:
-        return {"ok": False, "message": "No MediTrust account was found for this email."}
-
-    code = otp_store.generate_code(email)
-    try:
-        delivery_mode = send_reset_code_email(email, code)
-    except EmailDeliveryError:
-        otp_store.clear(email)
-        return {"ok": False, "message": "Unable to send the reset code email. Please try again later."}
-
-    return {
-        "ok": True,
-        "message": (
-            "Email delivery is not configured yet. The reset code is available in the server log."
-            if delivery_mode == EMAIL_LOGGED
-            else "A 6-digit reset code has been sent to your email."
-        ),
-    }
+def request_reset(data: ForgotPasswordIn, request: Request, background: BackgroundTasks):
+    if _allow_recovery(request, "request"):
+        background.add_task(otp_store.deliver, data.email.lower().strip(), send_reset_code_email)
+    return {"ok": True, "message": "If the account is eligible, a reset code will be emailed shortly."}
 
 
-@router.post("/verify-reset-code", response_model=GenericMessageOut)
-def verify_reset_code(data: VerifyResetCodeIn):
-    if not otp_store.verify_code(data.email, data.code):
-        return {"ok": False, "message": "Invalid or expired reset code."}
-    return {"ok": True, "message": "Reset code verified successfully."}
+@router.post("/verify-reset-code", response_model=VerifyResetCodeOut)
+def verify_reset_code(data: VerifyResetCodeIn, request: Request, db: Session = Depends(get_db)):
+    invalid = {"ok": False, "message": "Invalid or expired reset code."}
+    if not _allow_recovery(request, "verify"):
+        return invalid
+    user = db.query(User).filter(User.email == data.email.lower().strip()).first()
+    token = otp_store.verify(db, user, data.code) if user else None
+    if not token:
+        return invalid
+    return JSONResponse(
+        content={"ok": True, "message": "Reset code verified.", "reset_token": token},
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.post("/reset-password", response_model=GenericMessageOut)
-def reset_password(data: ResetPasswordIn, db: Session = Depends(get_db)):
-    email = data.email.lower().strip()
-    if not otp_store.is_verified(email):
-        return {"ok": False, "message": "Reset code verification required."}
-
-    user = db.query(User).filter(User.email == email).first()
-    if not user:
-        return {"ok": False, "message": "User not found."}
-
+def reset_password(data: ResetPasswordIn, request: Request, db: Session = Depends(get_db)):
+    invalid = {"ok": False, "message": "Invalid or expired reset token."}
+    if not _allow_recovery(request, "reset"):
+        return invalid
     password, password_error = validate_password_for_bcrypt(data.new_password)
     if password_error:
         return {"ok": False, "message": password_error}
 
+    user = db.query(User).filter(User.email == data.email.lower().strip()).with_for_update().first()
+    if not user or not otp_store.consume(db, user, data.reset_token):
+        return invalid
     user.password_hash = hash_password(password)
+    revoke_sessions(db, user.id)
+    audit(db, "Password reset", user.id)
     db.commit()
-    otp_store.clear(email)
     return {"ok": True, "message": "Password reset successfully."}
 
 
@@ -218,5 +223,7 @@ def change_password(
         return {"ok": False, "message": password_error}
 
     user.password_hash = hash_password(new_password)
+    revoke_sessions(db, user.id)
+    audit(db, "Password change", user.id)
     db.commit()
     return {"ok": True, "message": "Password changed successfully."}

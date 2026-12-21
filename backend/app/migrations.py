@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 ADDED_COLUMNS = [
     ("users", "first_name", "VARCHAR", "VARCHAR"),
     ("users", "last_name", "VARCHAR", "VARCHAR"),
-    ("users", "role_status", "VARCHAR DEFAULT 'approved' NOT NULL", "VARCHAR DEFAULT 'approved'"),
+    ("users", "role_status", "VARCHAR DEFAULT 'pending' NOT NULL", "VARCHAR DEFAULT 'pending'"),
     ("users", "created_at", "DATETIME", "TIMESTAMPTZ DEFAULT now()"),
     ("users", "last_login_at", "DATETIME", "TIMESTAMPTZ"),
     ("assessments", "first_name", "VARCHAR", "VARCHAR"),
@@ -56,7 +56,7 @@ def run_migrations(engine: Engine) -> None:
                 logger.info("Added column %s.%s", table, column)
 
             conn.execute(
-                text("UPDATE users SET role_status = 'approved' WHERE role_status IS NULL OR trim(role_status) = ''")
+                text("UPDATE users SET role_status = 'pending' WHERE role_status IS NULL OR trim(role_status) = ''")
             )
             for table in NAME_BACKFILL_TABLES:
                 columns = _sqlite_columns(conn, table)
@@ -89,7 +89,7 @@ def run_migrations(engine: Engine) -> None:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {pg_type}"))
 
             conn.execute(
-                text("UPDATE users SET role_status = 'approved' WHERE role_status IS NULL OR btrim(role_status) = ''")
+                text("UPDATE users SET role_status = 'pending' WHERE role_status IS NULL OR btrim(role_status) = ''")
             )
             for table in NAME_BACKFILL_TABLES:
                 conn.execute(
