@@ -1,0 +1,80 @@
+name: Guided demo
+on:
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - 'ml/**'
+      - 'scripts/*demo.py'
+      - '.github/workflows/demo-preview.yml'
+permissions:
+  contents: read
+concurrency:
+  group: demo-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      JWT_SECRET: synthetic-ci-only
+      GEMINI_API_KEY: ""
+      RAG_USE_LLM: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            ml/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare browser and production build
+        run: |
+          pip install playwright
+          python -m playwright install chromium
+          npm ci --prefix frontend
+          npm run build --prefix frontend
+      - name: Exercise the signed-out route
+        run: |
+          npm run preview --prefix frontend -- --strictPort &
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:4173/demo >/dev/null; then break; fi
+            sleep 1
+          done
+          python scripts/check_demo.py
+      - name: Generate synthetic examples
+        run: |
+          pip install -r backend/requirements.txt -r ml/requirements.txt
+          python scripts/export_demo.py
+          python - <<'PY'
+          import json
+          import math
+          import subprocess
+          path = 'frontend/src/pages/demo-cases.json'
+          shipped = json.loads(subprocess.check_output(['git','show','HEAD:' + path]))
+          generated = json.load(open(path))
+          assert set(shipped) == set(generated) == {'high','medium','low'}
+          for key, case in generated.items():
+              saved = shipped[key]
+              for field in ['inputs', 'band', 'version', 'sources']:
+                  assert saved[field] == case[field], (key, field)
+              assert math.isclose(saved['score'], case['score'], abs_tol=1e-6)
+              assert math.isclose(saved['baseline'], case['baseline'], abs_tol=1e-6)
+              expected = {f['label']: f['impact'] for f in case['factors']}
+              assert len(saved['factors']) == len(expected) == 13
+              assert {f['label'] for f in saved['factors']} == set(expected)
+              for f in saved['factors']:
+                  assert math.isclose(f['impact'], expected[f['label']], abs_tol=1e-6), (key, f['label'])
+              assert abs(saved['baseline'] + sum(f['impact'] for f in saved['factors']) - saved['score']) < 1e-6
+              print(key, case['version'], 'score, sources and SHAP sum checked')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guided-demo-preview
+          path: frontend/dist
+          retention-days: 7
+          if-no-files-found: error
