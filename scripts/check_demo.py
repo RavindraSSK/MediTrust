@@ -38,9 +38,16 @@ def check_viewport(browser, url, baseline, width, height):
         expect(test("start")).to_be_visible()
         check_layout()
         scores = {}
-        for band in ("high", "medium", "low"):
-            if band != "high":
-                test("case-" + band).click()
+        for band, following in (("high", "medium"), ("medium", "low"), ("low", "high")):
+            expect(test("case-" + band)).to_have_attribute("aria-pressed", "true")
+            if band == "high":
+                page.locator("summary").click()
+                test("start").click()
+                test("reset").click()
+                expect(page.locator("details[open]")).to_have_count(0)
+                page.reload()
+                expect(test("start")).to_be_visible()
+                expect(test("score")).to_be_hidden()
             test("start").click()
             expect(test("score")).to_contain_text(re.compile(r"\d"))
             scores[band] = test("score").inner_text()
@@ -51,7 +58,7 @@ def check_viewport(browser, url, baseline, width, height):
             check_layout()
 
             if band == "high":
-                test("escalate").click()
+                test("escalate").dblclick()
                 expect(test("review")).to_be_visible()
                 page.reload()
                 expect(test("review")).to_be_visible()
@@ -76,10 +83,18 @@ def check_viewport(browser, url, baseline, width, height):
             for field in ("score", "shap", "citation"):
                 expect(test(field)).to_be_visible()
             check_layout()
-            test("reset").click()
+            test("next").click()
+            expect(test("case-" + following)).to_have_attribute("aria-pressed", "true")
+            expect(test("score")).to_be_hidden()
             expect(test("start")).to_be_visible()
             expect(test("complete")).to_be_hidden()
             expect(test("review")).to_be_hidden()
+        test("case-medium").click()
+        expect(test("case-medium")).to_have_attribute("aria-pressed", "true")
+        test("case-low").click()
+        expect(test("case-low")).to_have_attribute("aria-pressed", "true")
+        test("case-high").click()
+        expect(test("case-high")).to_have_attribute("aria-pressed", "true")
         assert len(set(scores.values())) == 3, scores
         assert not requests, f"Unexpected network activity in public demo: {requests}"
         print(f"{width}px: three distinct cases, evidence, reset, reload and session isolation passed")

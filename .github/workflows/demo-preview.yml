@@ -63,7 +63,18 @@ jobs:
               for field in ['inputs', 'band', 'version', 'sources']:
                   assert saved[field] == case[field], (key, field)
               assert math.isclose(saved['score'], case['score'], abs_tol=1e-6)
-              assert len(saved['factors']) == 13
+              assert math.isclose(saved['baseline'], case['baseline'], abs_tol=1e-6)
+              expected = {f['label']: f['impact'] for f in case['factors']}
+              assert len(saved['factors']) == len(expected) == 13
+              assert {f['label'] for f in saved['factors']} == set(expected)
+              for f in saved['factors']:
+                  assert math.isclose(f['impact'], expected[f['label']], abs_tol=1e-6), (key, f['label'])
               assert abs(saved['baseline'] + sum(f['impact'] for f in saved['factors']) - saved['score']) < 1e-6
               print(key, case['version'], 'score, sources and SHAP sum checked')
           PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guided-demo-preview
+          path: frontend/dist
+          retention-days: 7
+          if-no-files-found: error

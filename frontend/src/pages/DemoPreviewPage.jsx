@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { FEATURE_LABELS, formatFeatureValue } from "../lib/clinical.js";
 import cases from "./demo-cases.json";
@@ -63,6 +63,7 @@ function Evidence({ sources }) {
 
 export default function DemoPreviewPage() {
   const [{id, step}, setState] = useState(restore);
+  const intake = useRef(null);
   const item = cases[id];
   const [, number, title] = choices.find(([key]) => key === id);
   const low = id === "low";
@@ -70,6 +71,7 @@ export default function DemoPreviewPage() {
   const role = step >= 3 ? "Doctor" : "Nurse";
   function move(next, selected = id) {
     const data = { id: selected, step: next };
+    if (next === 0 && intake.current) intake.current.open = false;
     setState(data);
     try { sessionStorage.setItem(storageKey, JSON.stringify(data)); } catch { /* In-memory mode */ }
   }
@@ -119,7 +121,7 @@ export default function DemoPreviewPage() {
                 <div key={key}><small>{["Age","Resting BP","Cholesterol"][i]}</small>
                   <strong>{formatFeatureValue(key,item.inputs[key])}</strong></div>)}</div>
             </div>
-            <details><summary>All 13 inputs</summary>
+            <details ref={intake}><summary>All 13 inputs</summary>
               <dl>{Object.entries(item.inputs).map(([key,v]) => <div key={key}>
                 <dt>{FEATURE_LABELS[key]}</dt><dd>{formatFeatureValue(key,v)}</dd></div>)}</dl>
             </details>
@@ -136,8 +138,8 @@ export default function DemoPreviewPage() {
             {done && <strong data-testid="complete">Walkthrough complete</strong>}
             <p>{done && low ? "This example stays in the routine queue. Try case 01 for the doctor handoff." : notes[step]}</p>
           </div>
-          {!done && <button className="mt-action" data-testid={actions[step][0]} onClick={() => move(step+1)}>{actions[step][1]} →</button>}
-          {done && <button className="mt-action" onClick={() => move(0,choices[Number(number)%3][0])}>Try next case →</button>}
+          {!done && <button className="mt-action" data-testid={actions[step][0]} onClick={event => { if (event.detail <= 1) move(step+1); }}>{actions[step][1]} →</button>}
+          {done && <button className="mt-action" data-testid="next" onClick={event => { if (event.detail <= 1) move(0, choices[Number(number) % choices.length][0]); }}>Try next case →</button>}
           <small>Progress stays in this tab. Selecting another case starts a new walkthrough.</small>
         </aside>
       </div>
