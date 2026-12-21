@@ -57,8 +57,6 @@ jobs:
           path = 'frontend/src/pages/demo-cases.json'
           shipped = json.loads(subprocess.check_output(['git','show','HEAD:' + path]))
           generated = json.load(open(path))
-          for name, fixture in generated.items():
-              print("DEMO_FIXTURE", name, json.dumps(fixture, ensure_ascii=True))
           assert set(shipped) == set(generated) == {'high','medium','low'}
           for key, case in generated.items():
               saved = shipped[key]
