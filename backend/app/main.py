@@ -36,7 +36,7 @@ UNIVERSAL_ADMIN_STATUS = "approved"
 
 def ensure_universal_admin(db: Session) -> None:
     """
-    Seed (or repair) the universal admin account. ADMIN_PASSWORD is used on first creation only.
+    Seed the universal admin account. ADMIN_PASSWORD is used on first creation only.
     """
     admin_email = settings.admin_email
     env_password = settings.admin_password or None
@@ -65,15 +65,8 @@ def ensure_universal_admin(db: Session) -> None:
         logger.info("Seeded universal admin account")
         return
 
-    changed = False
-    if admin.role != UNIVERSAL_ADMIN_ROLE:
-        admin.role = UNIVERSAL_ADMIN_ROLE
-        changed = True
-    if (admin.role_status or "").lower() != UNIVERSAL_ADMIN_STATUS:
-        admin.role_status = UNIVERSAL_ADMIN_STATUS
-        changed = True
-    if changed:
-        db.commit()
+    if admin.role != UNIVERSAL_ADMIN_ROLE or admin.role_status != UNIVERSAL_ADMIN_STATUS:
+        raise RuntimeError("ADMIN_EMAIL must identify an approved administrator or an unused address.")
 
 
 def warm_up() -> None:

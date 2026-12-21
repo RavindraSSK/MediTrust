@@ -121,6 +121,12 @@ def test_assignment_controls_lists_and_details(client, admin_token, nurse_token,
             result = client.get(path, headers=doctor)
             assert result.status_code == 200
             assert ("Scoped" in result.text) == visible, path
+        for path, body in [
+            ("/patients/search", {"q": "Scoped"}),
+            ("/patients/records", {"first_name": "Scoped", "last_name": "Fixture"}),
+        ]:
+            result = client.post(path, json=body, headers=doctor)
+            assert result.status_code == 200 and ("Scoped" in result.text) == visible
         assert client.get(f"/cases/{cid}/explainability", headers=doctor).status_code == (200 if visible else 404)
         assert (client.get("/dashboard/summary", headers=doctor).json()["total_predictions"] > 0) == visible
 
@@ -131,3 +137,24 @@ def test_assignment_controls_lists_and_details(client, admin_token, nurse_token,
     check(True)
     assert client.delete(url + "/" + str(assignment["id"]), headers=admin).status_code == 200
     check(False)
+
+
+def test_reset_revokes_sessions_and_proof_is_account_bound(client, fresh_doctor, monkeypatch):
+    from app.routers import auth
+
+    email, token = fresh_doctor
+    sent = []
+    monkeypatch.setattr(auth, "send_reset_code_email", lambda address, code: sent.append(code))
+    client.post("/auth/request-reset", json={"email": email})
+    proof = client.post("/auth/verify-reset-code", json={"email": email, "code": sent[0]}).json()["reset_token"]
+    payload = {"email": email, "new_password": "Renewed!2030", "reset_token": proof}
+    assert not client.post("/auth/reset-password", json=dict(payload, email="admin@example.com")).json()["ok"]
+    assert client.post("/auth/reset-password", json=payload).json()["ok"]
+    assert client.get("/auth/me", headers=auth_header(token)).status_code == 401
+    assert login(client, email, "Renewed!2030")["ok"]
+
+
+def test_request_id_is_bounded_and_excludes_email(client):
+    for value in ("synthetic@example.com", "a" * 65):
+        response = client.get("/health", headers={"X-Request-ID": value})
+        assert response.headers["X-Request-ID"] != value

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 import time
 import uuid
@@ -111,7 +112,8 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         self.logger = logging.getLogger("meditrust.request")
 
     async def dispatch(self, request: Request, call_next):
-        request_id = uuid.uuid4().hex[:16]
+        supplied = request.headers.get("x-request-id", "")
+        request_id = supplied if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", supplied) else uuid.uuid4().hex[:16]
         token = request_id_ctx.set(request_id)
         started = time.perf_counter()
         status_code = 500

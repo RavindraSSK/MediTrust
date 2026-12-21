@@ -7,7 +7,7 @@ import logging
 import time
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
@@ -402,7 +402,7 @@ def recent_patients(limit: int = 5, user: User = Depends(require_clinical_user),
     return _unique_patients(rows, max(1, min(limit, 20)))
 
 
-@router.get("/patients/search", tags=["Patients"])
+@router.get("/patients/search", tags=["Patients"], deprecated=True)
 def search_patients(q: str = "", user: User = Depends(require_clinical_user), db: Session = Depends(get_db)):
     query = q.strip()
     if not query:
@@ -418,7 +418,7 @@ def search_patients(q: str = "", user: User = Depends(require_clinical_user), db
     return _unique_patients(rows, 20)
 
 
-@router.get("/patients/records", tags=["Patients"])
+@router.get("/patients/records", tags=["Patients"], deprecated=True)
 def patient_records(
     first_name: str,
     last_name: str,
@@ -434,3 +434,23 @@ def patient_records(
         .all()
     )
     return [serialize_prediction_log(row) for row in rows]
+
+
+# Keep names out of URLs and proxy access logs in the current web client.
+@router.post("/patients/search", tags=["Patients"])
+def search_by_name(
+    q: str = Body(embed=True, max_length=161),
+    user: User = Depends(require_clinical_user),
+    db: Session = Depends(get_db),
+):
+    return search_patients(q, user, db)
+
+
+@router.post("/patients/records", tags=["Patients"])
+def records_by_name(
+    first_name: str = Body(max_length=80),
+    last_name: str = Body(max_length=80),
+    user: User = Depends(require_clinical_user),
+    db: Session = Depends(get_db),
+):
+    return patient_records(first_name, last_name, user, db)

@@ -25,9 +25,9 @@ export const fetchExplainability = (caseId) => api.get(`/cases/${caseId}/explain
 
 // ---------------------------------------------------------------- patients
 export const fetchRecentPatients = (limit = 5) => api.get(`/patients/recent?limit=${limit}`);
-export const searchPatients = (query) => api.get(`/patients/search?q=${encodeURIComponent(query)}`);
+export const searchPatients = (query) => api.post("/patients/search", { q: query });
 export const fetchPatientRecords = (firstName, lastName) =>
-  api.get(`/patients/records?first_name=${encodeURIComponent(firstName)}&last_name=${encodeURIComponent(lastName)}`);
+  api.post("/patients/records", { first_name: firstName, last_name: lastName });
 
 // ---------------------------------------------------------------- admin
 export const fetchAdminUsers = () => api.get("/admin/users");
