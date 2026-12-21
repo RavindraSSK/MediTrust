@@ -1,0 +1,323 @@
+{
+  "high": {
+    "inputs": {
+      "age": 58,
+      "sex": 1,
+      "cp": 4,
+      "trestbps": 156,
+      "chol": 286,
+      "fbs": 1,
+      "restecg": 1,
+      "thalach": 118,
+      "exang": 1,
+      "oldpeak": 2.8,
+      "slope": 2,
+      "ca": 2,
+      "thal": 7
+    },
+    "score": 0.9965701899923018,
+    "band": "High",
+    "version": "20260909-065200",
+    "baseline": 0.44163193378387006,
+    "factors": [
+      {
+        "label": "Major vessels on fluoroscopy",
+        "impact": 0.14680670687466374
+      },
+      {
+        "label": "Chest pain type",
+        "impact": 0.08191225432507339
+      },
+      {
+        "label": "Thallium stress test result",
+        "impact": 0.07830396010346508
+      },
+      {
+        "label": "Exercise-induced ST depression",
+        "impact": 0.0643355964254449
+      },
+      {
+        "label": "Peak exercise ST-segment slope",
+        "impact": 0.0544484118283899
+      },
+      {
+        "label": "Resting blood pressure",
+        "impact": 0.03576130369757833
+      },
+      {
+        "label": "Sex",
+        "impact": 0.035270267970177877
+      },
+      {
+        "label": "Maximum heart rate achieved",
+        "impact": 0.03481607723185492
+      },
+      {
+        "label": "Fasting blood sugar",
+        "impact": -0.02932808095032275
+      },
+      {
+        "label": "Exercise-induced angina",
+        "impact": 0.028807914187638638
+      },
+      {
+        "label": "Resting ECG result",
+        "impact": 0.014417708997743462
+      },
+      {
+        "label": "Total cholesterol",
+        "impact": 0.014074989274744112
+      },
+      {
+        "label": "Age",
+        "impact": -0.004688853758020441
+      }
+    ],
+    "sources": [
+      {
+        "title": "Number of diseased coronary vessels and prognosis",
+        "url": "https://doi.org/10.1161/CIR.0000000000001038",
+        "passage": "In the Cleveland Heart Disease data set the variable \"ca\" records the number of major coronary vessels, from 0 to 3, that showed narrowing on fluoroscopy at angiography. The outcome label used to train the model is defined as a diameter narrowing of 50 percent or more in at least one major vessel, so the vessel count is closely related to the outcome and is one of the most influential inputs."
+      },
+      {
+        "title": "Chest pain classification and the 2021 AHA/ACC chest pain guideline",
+        "url": "https://doi.org/10.1161/CIR.0000000000001029",
+        "passage": "The classic Diamond and Forrester classification defines typical angina by three features: substernal chest discomfort, provoked by exertion or emotional stress, and relieved by rest or nitroglycerin. Atypical angina meets two of the three features, and non-anginal chest pain meets one or none. This classification underpins the chest pain categories used in the Cleveland Heart Disease data set."
+      },
+      {
+        "title": "Stress myocardial perfusion imaging: fixed and reversible defects",
+        "url": "https://doi.org/10.1161/01.CIR.97.6.535",
+        "passage": "The extent and severity of perfusion abnormalities stratify risk. A normal stress perfusion study predicts a low annual rate, below 1 percent, of cardiac death or myocardial infarction, whereas large or multiple reversible defects identify patients at substantially higher risk who are more likely to benefit from coronary angiography and revascularisation. In the Cleveland data set a reversible defect was the thallium finding most strongly associated with angiographic disease."
+      },
+      {
+        "title": "Exercise ECG interpretation, ST-segment depression and the Duke Treadmill Score",
+        "url": "https://doi.org/10.1161/CIR.0b013e31829b5b44",
+        "passage": "The standard electrocardiographic criterion for a positive exercise test is 1 mm (0.1 mV) or more of horizontal or downsloping ST-segment depression measured 60 to 80 milliseconds after the J point. Upsloping ST depression is a less specific finding unless it is pronounced. The Cleveland variable \"oldpeak\" records the exercise-induced ST depression in millimetres relative to rest."
+      },
+      {
+        "title": "Emergency department chest pain triage: HEART score and high-sensitivity troponin pathways",
+        "url": "https://doi.org/10.1161/CIR.0000000000001029",
+        "passage": "The HEART score assigns 0 to 2 points each for History, ECG, Age, Risk factors and Troponin. Scores of 0 to 3 identify low-risk patients with roughly a 1 to 2 percent risk of a major adverse cardiac event within six weeks, scores of 4 to 6 intermediate risk (roughly 12 to 17 percent), and scores of 7 to 10 high risk (roughly 50 to 65 percent). The score is intended to support disposition decisions, not to replace clinical judgement."
+      },
+      {
+        "title": "How the MediTrust risk model works and its limitations",
+        "url": "https://archive.ics.uci.edu/dataset/45/heart+disease",
+        "passage": "The training data is the UCI Cleveland Heart Disease data set: 303 patients evaluated at the Cleveland Clinic in 1988, of whom roughly 46 percent had angiographic coronary disease. The data set is small, decades old, drawn from a population referred for coronary angiography and lacks contemporary biomarkers such as high-sensitivity troponin. The model has not been validated in a modern emergency department population, so its outputs must be treated as decision support rather than diagnosis."
+      }
+    ]
+  },
+  "medium": {
+    "inputs": {
+      "age": 35,
+      "sex": 1,
+      "cp": 2,
+      "trestbps": 118,
+      "chol": 180,
+      "fbs": 0,
+      "restecg": 0,
+      "thalach": 185,
+      "exang": 0,
+      "oldpeak": 0,
+      "slope": 1,
+      "ca": 2,
+      "thal": 3
+    },
+    "score": 0.2857178355317506,
+    "band": "Medium",
+    "version": "20260909-065200",
+    "baseline": 0.44163193378387006,
+    "factors": [
+      {
+        "label": "Major vessels on fluoroscopy",
+        "impact": 0.23909749264678976
+      },
+      {
+        "label": "Peak exercise ST-segment slope",
+        "impact": -0.09732323501470358
+      },
+      {
+        "label": "Thallium stress test result",
+        "impact": -0.0890506917295298
+      },
+      {
+        "label": "Exercise-induced ST depression",
+        "impact": -0.08082691888404471
+      },
+      {
+        "label": "Maximum heart rate achieved",
+        "impact": -0.07579417700549293
+      },
+      {
+        "label": "Sex",
+        "impact": 0.05322275465809521
+      },
+      {
+        "label": "Total cholesterol",
+        "impact": -0.04694347890960516
+      },
+      {
+        "label": "Resting blood pressure",
+        "impact": -0.04125833461029214
+      },
+      {
+        "label": "Exercise-induced angina",
+        "impact": -0.02508022850865571
+      },
+      {
+        "label": "Age",
+        "impact": 0.02468401693633501
+      },
+      {
+        "label": "Resting ECG result",
+        "impact": -0.02294278303935729
+      },
+      {
+        "label": "Fasting blood sugar",
+        "impact": 0.009712522179903305
+      },
+      {
+        "label": "Chest pain type",
+        "impact": -0.003411036971560713
+      }
+    ],
+    "sources": [
+      {
+        "title": "Number of diseased coronary vessels and prognosis",
+        "url": "https://doi.org/10.1161/CIR.0000000000001038",
+        "passage": "In the Cleveland Heart Disease data set the variable \"ca\" records the number of major coronary vessels, from 0 to 3, that showed narrowing on fluoroscopy at angiography. The outcome label used to train the model is defined as a diameter narrowing of 50 percent or more in at least one major vessel, so the vessel count is closely related to the outcome and is one of the most influential inputs."
+      },
+      {
+        "title": "Slope of the peak-exercise ST segment",
+        "url": "https://doi.org/10.1161/01.CIR.0000034670.06526.15",
+        "passage": "The slope of the ST segment at peak exercise modifies the interpretation of ST depression. Horizontal (flat) or downsloping ST depression is considerably more specific for myocardial ischaemia than upsloping depression, and downsloping depression has the strongest association with multivessel coronary disease and adverse outcomes. Upsloping ST depression is frequently seen in healthy individuals at high heart rates and, on its own, is a weak marker of disease."
+      },
+      {
+        "title": "Stress myocardial perfusion imaging: fixed and reversible defects",
+        "url": "https://doi.org/10.1161/01.CIR.97.6.535",
+        "passage": "The extent and severity of perfusion abnormalities stratify risk. A normal stress perfusion study predicts a low annual rate, below 1 percent, of cardiac death or myocardial infarction, whereas large or multiple reversible defects identify patients at substantially higher risk who are more likely to benefit from coronary angiography and revascularisation. In the Cleveland data set a reversible defect was the thallium finding most strongly associated with angiographic disease."
+      },
+      {
+        "title": "Exercise ECG interpretation, ST-segment depression and the Duke Treadmill Score",
+        "url": "https://doi.org/10.1161/CIR.0b013e31829b5b44",
+        "passage": "The standard electrocardiographic criterion for a positive exercise test is 1 mm (0.1 mV) or more of horizontal or downsloping ST-segment depression measured 60 to 80 milliseconds after the J point. Upsloping ST depression is a less specific finding unless it is pronounced. The Cleveland variable \"oldpeak\" records the exercise-induced ST depression in millimetres relative to rest."
+      },
+      {
+        "title": "Emergency department chest pain triage: HEART score and high-sensitivity troponin pathways",
+        "url": "https://doi.org/10.1161/CIR.0000000000001029",
+        "passage": "Machine-learning risk estimates such as the MediTrust score are not validated substitutes for these pathways. They may help prioritise which cases a physician reviews first within a workflow, but final triage decisions rest with the clinical team and must integrate symptoms, vital signs, the ECG and troponin results."
+      },
+      {
+        "title": "How the MediTrust risk model works and its limitations",
+        "url": "https://archive.ics.uci.edu/dataset/45/heart+disease",
+        "passage": "The training data is the UCI Cleveland Heart Disease data set: 303 patients evaluated at the Cleveland Clinic in 1988, of whom roughly 46 percent had angiographic coronary disease. The data set is small, decades old, drawn from a population referred for coronary angiography and lacks contemporary biomarkers such as high-sensitivity troponin. The model has not been validated in a modern emergency department population, so its outputs must be treated as decision support rather than diagnosis."
+      }
+    ]
+  },
+  "low": {
+    "inputs": {
+      "age": 35,
+      "sex": 0,
+      "cp": 2,
+      "trestbps": 118,
+      "chol": 180,
+      "fbs": 0,
+      "restecg": 0,
+      "thalach": 185,
+      "exang": 0,
+      "oldpeak": 0,
+      "slope": 1,
+      "ca": 0,
+      "thal": 3
+    },
+    "score": 0.010334199228955636,
+    "band": "Low",
+    "version": "20260909-065200",
+    "baseline": 0.44163193378387006,
+    "factors": [
+      {
+        "label": "Sex",
+        "impact": -0.07972602259556377
+      },
+      {
+        "label": "Major vessels on fluoroscopy",
+        "impact": -0.07862243069216421
+      },
+      {
+        "label": "Thallium stress test result",
+        "impact": -0.0511432996419996
+      },
+      {
+        "label": "Maximum heart rate achieved",
+        "impact": -0.049433061168371484
+      },
+      {
+        "label": "Exercise-induced ST depression",
+        "impact": -0.04806231669493822
+      },
+      {
+        "label": "Peak exercise ST-segment slope",
+        "impact": -0.047700170151311304
+      },
+      {
+        "label": "Resting blood pressure",
+        "impact": -0.024929009983099805
+      },
+      {
+        "label": "Total cholesterol",
+        "impact": -0.022161192264528982
+      },
+      {
+        "label": "Chest pain type",
+        "impact": -0.017858375073366378
+      },
+      {
+        "label": "Exercise-induced angina",
+        "impact": -0.01618080546052082
+      },
+      {
+        "label": "Resting ECG result",
+        "impact": -0.013543357896150196
+      },
+      {
+        "label": "Age",
+        "impact": 0.01327119805009342
+      },
+      {
+        "label": "Fasting blood sugar",
+        "impact": 0.004791109017006941
+      }
+    ],
+    "sources": [
+      {
+        "title": "Age, sex and estimation of atherosclerotic cardiovascular risk",
+        "url": "https://doi.org/10.1161/01.cir.0000437741.48606.98",
+        "passage": "Women more often present with symptoms other than classic exertional chest pain and are more likely to have non-obstructive coronary disease or coronary microvascular dysfunction. The 2021 chest pain guideline emphasises that women's chest pain must be evaluated as seriously as men's and that sex-specific presentation differences should not delay testing. In the Cleveland cohort male sex was strongly associated with obstructive disease, which is why the model assigns weight to sex."
+      },
+      {
+        "title": "Number of diseased coronary vessels and prognosis",
+        "url": "https://doi.org/10.1161/CIR.0000000000001038",
+        "passage": "In the Cleveland Heart Disease data set the variable \"ca\" records the number of major coronary vessels, from 0 to 3, that showed narrowing on fluoroscopy at angiography. The outcome label used to train the model is defined as a diameter narrowing of 50 percent or more in at least one major vessel, so the vessel count is closely related to the outcome and is one of the most influential inputs."
+      },
+      {
+        "title": "Stress myocardial perfusion imaging: fixed and reversible defects",
+        "url": "https://doi.org/10.1161/01.CIR.97.6.535",
+        "passage": "The extent and severity of perfusion abnormalities stratify risk. A normal stress perfusion study predicts a low annual rate, below 1 percent, of cardiac death or myocardial infarction, whereas large or multiple reversible defects identify patients at substantially higher risk who are more likely to benefit from coronary angiography and revascularisation. In the Cleveland data set a reversible defect was the thallium finding most strongly associated with angiographic disease."
+      },
+      {
+        "title": "Maximum heart rate, chronotropic incompetence and heart-rate recovery",
+        "url": "https://doi.org/10.1001/jama.281.6.524",
+        "passage": "Chronotropic incompetence and a slow heart-rate recovery after exercise (a fall of 12 beats per minute or less in the first minute) are each associated with increased all-cause mortality and with the presence of coronary artery disease, independent of ST-segment changes. A lower maximum heart rate achieved during testing therefore signals worse prognosis in the Cleveland cohort and in later validation studies."
+      },
+      {
+        "title": "Cardiovascular health and prevention: Life's Essential 8",
+        "url": "https://doi.org/10.1161/CIR.0000000000001078",
+        "passage": "For patients whose evaluation suggests low risk, guideline-based care focuses on confirming the absence of high-risk features, addressing modifiable risk factors such as blood pressure, lipids, glucose and smoking, and arranging appropriate follow-up rather than proceeding to further invasive testing."
+      },
+      {
+        "title": "How the MediTrust risk model works and its limitations",
+        "url": "https://archive.ics.uci.edu/dataset/45/heart+disease",
+        "passage": "The training data is the UCI Cleveland Heart Disease data set: 303 patients evaluated at the Cleveland Clinic in 1988, of whom roughly 46 percent had angiographic coronary disease. The data set is small, decades old, drawn from a population referred for coronary angiography and lacks contemporary biomarkers such as high-sensitivity troponin. The model has not been validated in a modern emergency department population, so its outputs must be treated as decision support rather than diagnosis."
+      }
+    ]
+  }
+}

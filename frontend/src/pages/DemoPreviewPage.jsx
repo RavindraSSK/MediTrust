@@ -1,94 +1,147 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import { FEATURE_LABELS, formatFeatureValue } from "../lib/clinical.js";
+import cases from "./demo-cases.json";
+import "./demo.css";
 
-import { useBodyClass } from "../hooks/useBodyClass.js";
+const choices = [
+  ["high", "01", "Full handoff"],
+  ["medium", "02", "Second review"],
+  ["low", "03", "Routine queue"],
+];
+const storageKey = "meditrust.replay." + cases.high.version;
+const stages = ["Intake", "Assessment", "Escalated", "Doctor review", "Reviewed"];
+const pct = n => (100 * n).toFixed(1) + "%";
+
+function restore() {
+  try {
+    const data = JSON.parse(sessionStorage.getItem(storageKey));
+    if (choices.some(([id]) => id === data?.id) && Number.isInteger(data.step)
+      && data.step >= 0 && data.step <= (data.id === "low" ? 1 : 4)) return data;
+  } catch { /* Storage is optional in private browsing. */ }
+  return { id: "high", step: 0 };
+}
+
+function Factors({ item }) {
+  const [expanded, setExpanded] = useState(false);
+  const peak = Math.max(...item.factors.map(f => Math.abs(f.impact)), 0.001);
+  return <section className="mt-card" data-testid="shap">
+    <div className="mt-kicker">Model explanation · SHAP</div>
+    <h2>What moved the score?</h2>
+    <p>Each bar shows a change from the model baseline of {pct(item.baseline)} in percentage points. These are model contributions, not causes.</p>
+    <div className="mt-legend"><span>← Decreases</span><span>Increases →</span></div>
+    {item.factors.slice(0, expanded ? 13 : 5).map(({label, impact}) =>
+      <div key={label} className="mt-factor">
+        <span>{label}</span>
+        <div className="mt-track"><i className={impact < 0 ? "minus" : "plus"}
+          style={{width: Math.abs(impact) * 50 / peak + "%"}} /></div>
+        <strong>{impact > 0 ? "+" : ""}{(impact * 100).toFixed(2)}</strong>
+      </div>)}
+    <button className="mt-text" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? "Show top five" : "Show all 13 contributions"}</button>
+  </section>;
+}
+
+function Evidence({ sources }) {
+  const [index, setIndex] = useState(-1);
+  const source = sources[index];
+  return <section className="mt-card">
+    <div className="mt-kicker">Evidence · Recorded retrieval</div>
+    <h2>Explore the sources</h2>
+    <p>These excerpts come from the project’s curated summaries. Retrieval does not change the model score.</p>
+    {sources.map(({title}, i) => <div key={i}>
+      <button className="mt-source" data-testid={i === 0 ? "citation" : undefined}
+        aria-expanded={i === index} onClick={() => setIndex(i === index ? -1 : i)}>
+        <b>S{i+1}</b><span>{title}</span><span>{i === index ? "−" : "+"}</span></button>
+      {i === index && <div className="mt-excerpt" data-testid="passage">
+        <blockquote>{source.passage}</blockquote>
+        <a href={source.url} target="_blank" rel="noopener noreferrer">Open original source ↗</a>
+      </div>}
+    </div>)}
+  </section>;
+}
 
 export default function DemoPreviewPage() {
-  useBodyClass("dashboard-page");
-  return (
-    <>
-      <div className="page-bg" />
-      <div className="page-overlay" />
-      <main className="dashboard-shell">
-        <section className="dashboard-card assessment-page">
-          <div className="topbar">
-            <div>
-              <h1>MediTrust</h1>
-              <div className="subtitle">
-                Explore a realistic clinician-facing preview of the MediTrust cardiovascular risk result screen using static sample data.
-              </div>
-              <div className="actions">
-                <Link to="/" className="btn-secondary result-link-btn">Back to Login</Link>
-                <Link to="/assessment?demo=true" className="mini-btn">Open Assessment</Link>
-              </div>
+  const [{id, step}, setState] = useState(restore);
+  const item = cases[id];
+  const [, number, title] = choices.find(([key]) => key === id);
+  const low = id === "low";
+  const done = low ? step === 1 : step === 4;
+  const role = step >= 3 ? "Doctor" : "Nurse";
+  function move(next, selected = id) {
+    const data = { id: selected, step: next };
+    setState(data);
+    try { sessionStorage.setItem(storageKey, JSON.stringify(data)); } catch { /* In-memory mode */ }
+  }
+  const actions = [
+    ["start", "View recorded assessment"],
+    ["escalate", "Escalate to doctor"],
+    ["review", "Switch to doctor review"],
+    ["finish", "Record review decision"],
+  ];
+  const notes = [
+    "Check the 13 recorded inputs, then reveal the model result.",
+    "Handoff note · Please review the model score, its leading factors and the source excerpts.",
+    "The nurse’s note and recorded assessment are ready in the simulated doctor queue.",
+    "Simulated decision · Acknowledge the assessment and return the case to the team for follow-up.",
+    "The doctor acknowledged the assessment and returned the case to the team.",
+  ];
+  return <div className="mt-demo">
+    <header><div className="mt-wrap mt-flex">
+      <strong className="mt-logo"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+        <rect width="34" height="34" rx="10" fill="#65edd3"/>
+        <path d="M4 18h7l4-10 5 18 3-8h7" stroke="#102d50" strokeWidth="2.6" fill="none" strokeLinejoin="round"/>
+      </svg>MediTrust</strong>
+      <div className="mt-flex"><a href="https://github.com/RavindraSSK/MediTrust" target="_blank" rel="noreferrer">GitHub ↗</a>
+      <Link to="/">Clinician sign in</Link></div>
+    </div></header>
+    <main className="mt-wrap">
+      <div className="mt-intro">
+        <div className="mt-kicker">Guided demo &nbsp; / &nbsp; Synthetic cases only</div>
+        <h1>From assessment to review</h1>
+        <p>Follow a case through the team’s workflow. All predictions and explanations are recorded examples for education only. No clinical use.</p>
+      </div>
+      <div role="group" aria-label="Choose a case to restart the walkthrough" className="mt-cases">
+        {choices.map(([key, num, label]) => <button key={key} data-testid={"case-"+key} aria-pressed={key===id}
+          onClick={() => { if (key !== id) move(0,key); }}>
+          <b>{num}</b><span>{label}<small>Age {cases[key].inputs.age} · {key === "low" ? "2 steps" : "5 steps"}</small></span>
+        </button>)}
+      </div>
+      <div className="mt-layout" key={id}>
+        <div>
+          <section className="mt-hero">
+            <div className="mt-flex"><span className="mt-kicker">Case MT-{number} · {title}</span>
+              <button data-testid="reset" onClick={() => move(0)}>↺ Replay</button></div>
+            <div aria-live="polite">
+              {step === 0 ? <h2>Review the intake</h2> : <><h2 data-testid="score">{pct(item.score)} <span>{item.band} band</span></h2>
+                <p>Recorded model probability of coronary artery disease</p></>}
+              <div className="mt-stats">{["age","trestbps","chol"].map((key,i) =>
+                <div key={key}><small>{["Age","Resting BP","Cholesterol"][i]}</small>
+                  <strong>{formatFeatureValue(key,item.inputs[key])}</strong></div>)}</div>
             </div>
-            <div className="pill">Demo Preview</div>
-          </div>
-
-          <div className="quick-overview">
-            <div className="overview-card">
-              <small>Sample Scenario</small>
-              <strong>Demo patient snapshot: age 67, total cholesterol 286 mg/dL, resting blood pressure 156 mmHg, and exercise-related symptoms indicating elevated cardiovascular concern.</strong>
-            </div>
-          </div>
-
-          <section className="section-box">
-            <div className="section-header">
-              <div>
-                <div className="section-title">Assessment Result</div>
-                <div className="section-subtitle">Static product preview of a completed MediTrust risk assessment.</div>
-              </div>
-              <span className="demo-chip">Demo Preview – Sample Output</span>
-            </div>
-            <div className="result show visible" aria-live="polite">
-              <div className="risk-fluid">
-                <div className="result-title">Assessment Result</div>
-                <div className="risk-score-big">78%</div>
-                <div className="risk-inline">
-                  <div className="risk-level-text">High Risk</div>
-                  <div className="risk-status-badge high">Needs attention</div>
-                </div>
-                <div className="risk-meter">
-                  <div className="meter-labels"><span>Lower</span><span>Higher</span></div>
-                  <div className="meter-track"><div className="meter-fill high" style={{ width: "78%" }} /></div>
-                </div>
-                <div className="risk-note">
-                  Sample clinical summary: Elevated cholesterol, high resting blood pressure, and older age combine to suggest a clinically significant cardiovascular risk profile in this demo case.
-                </div>
-                <div className="workflow-notice">
-                  <div className="workflow-banner workflow-high"><strong>Recommended Action:</strong> Immediate physician evaluation recommended.</div>
-                </div>
-              </div>
-            </div>
+            <details><summary>All 13 inputs</summary>
+              <dl>{Object.entries(item.inputs).map(([key,v]) => <div key={key}>
+                <dt>{FEATURE_LABELS[key]}</dt><dd>{formatFeatureValue(key,v)}</dd></div>)}</dl>
+            </details>
           </section>
-
-          <section className="section-box">
-            <div className="section-header">
-              <div>
-                <div className="section-title">Top 3 Contributing Factors</div>
-                <div className="section-subtitle">Key drivers of the sample high-risk result shown above.</div>
-              </div>
-            </div>
-            <div className="professional-clinical-box">
-              <p className="clinical-summary-text">
-                This static preview reflects a patient pattern with several reinforcing cardiovascular risk markers. The combined effect of lipid burden, uncontrolled blood pressure, and age pushes the sample assessment into a high-risk range.
-              </p>
-              <ul className="clinical-factor-list">
-                <li className="risk-up"><strong>Cholesterol</strong><div className="clinical-factor-text">Total cholesterol is elevated, suggesting a greater likelihood of atherosclerotic burden and increased cardiovascular event risk.</div></li>
-                <li className="risk-up"><strong>Blood Pressure</strong><div className="clinical-factor-text">A resting blood pressure of 156 mmHg indicates hypertension that meaningfully increases the overall risk estimate.</div></li>
-                <li className="risk-up"><strong>Age</strong><div className="clinical-factor-text">Older age raises baseline cardiovascular vulnerability and amplifies the significance of the other abnormal findings.</div></li>
-              </ul>
-              <p className="clinical-conclusion">
-                Clinical Summary: This preview demonstrates how MediTrust can present a clinician-friendly interpretation of model output while keeping the final care decision with the physician.
-              </p>
-            </div>
-          </section>
-
-          <div className="footer">
-            <div>© 2026 MediTrust</div>
-            <div>Static demo assessment preview</div>
+          {step > 0 && <><Factors item={item}/><Evidence sources={item.sources}/></>}
+        </div>
+        <aside className="mt-card">
+          <div className="mt-kicker">Simulated role · {role}</div>
+          <h2>Case timeline</h2>
+          <ol>{(low ? ["Intake","Routine queue"] : stages).map((name,i) =>
+            <li key={name} aria-current={step === i ? "step" : undefined} className={i<=step ? "active" : ""}>
+              <b>{i<step || done ? "✓" : i+1}</b>{name}</li>)}</ol>
+          <div aria-live="polite">
+            {done && <strong data-testid="complete">Walkthrough complete</strong>}
+            <p>{done && low ? "This example stays in the routine queue. Try case 01 for the doctor handoff." : notes[step]}</p>
           </div>
-        </section>
-      </main>
-    </>
-  );
+          {!done && <button className="mt-action" data-testid={actions[step][0]} onClick={() => move(step+1)}>{actions[step][1]} →</button>}
+          {done && <button className="mt-action" onClick={() => move(0,choices[Number(number)%3][0])}>Try next case →</button>}
+          <small>Progress stays in this tab. Selecting another case starts a new walkthrough.</small>
+        </aside>
+      </div>
+      <footer>Logistic regression · Model {item.version} · UCI Cleveland dataset · Recorded replay</footer>
+    </main>
+  </div>;
 }

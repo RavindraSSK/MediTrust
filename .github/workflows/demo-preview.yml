@@ -45,13 +45,25 @@ jobs:
             if curl -fsS http://127.0.0.1:4173/demo >/dev/null; then break; fi
             sleep 1
           done
-          python scripts/check_demo.py --baseline
+          python scripts/check_demo.py
       - name: Generate synthetic examples
         run: |
           pip install -r backend/requirements.txt -r ml/requirements.txt
           python scripts/export_demo.py
           python - <<'PY'
           import json
-          for key, case in json.load(open('frontend/src/pages/demo-cases.json')).items():
-              print('DEMO_FIXTURE', key, json.dumps(case, ensure_ascii=True))
+          import math
+          import subprocess
+          path = 'frontend/src/pages/demo-cases.json'
+          shipped = json.loads(subprocess.check_output(['git','show','HEAD:' + path]))
+          generated = json.load(open(path))
+          assert set(shipped) == set(generated) == {'high','medium','low'}
+          for key, case in generated.items():
+              saved = shipped[key]
+              for field in ['inputs', 'band', 'version', 'sources']:
+                  assert saved[field] == case[field], (key, field)
+              assert math.isclose(saved['score'], case['score'], abs_tol=1e-6)
+              assert len(saved['factors']) == 13
+              assert abs(saved['baseline'] + sum(f['impact'] for f in saved['factors']) - saved['score']) < 1e-6
+              print(key, case['version'], 'score, sources and SHAP sum checked')
           PY
