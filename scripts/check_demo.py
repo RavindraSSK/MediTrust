@@ -21,11 +21,33 @@ def check_viewport(browser, url, baseline, width, height):
     def check_layout():
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"Overflow at {width}px"
 
+    context.on("request", record)
     demo_link = page.get_by_role("link", name=re.compile("explore demo", re.I))
     test = page.get_by_test_id
     page.goto(url + "/")
     expect(demo_link).to_be_visible()
-    context.on("request", record)
+    if not baseline:
+        check_layout()
+        expect(page.get_by_role("heading", level=1)).to_contain_text("cardiac risk score")
+        page.get_by_role("button", name="Case 02").click()
+        expect(page.get_by_role("heading", name=re.compile("Medium risk band"))).to_be_visible()
+        page.screenshot(path=f"preview/landing-{width}.png", full_page=True, animations="disabled")
+        demo_link.click()
+        expect(test("case-medium")).to_have_attribute("aria-pressed", "true")
+        test("start").click()
+        expect(test("score")).to_contain_text("Medium")
+        page.reload()
+        expect(test("score")).to_contain_text("Medium")
+        page.get_by_role("link", name="MediTrust", exact=True).click()
+        expect(page).to_have_url(url + "/")
+        page.locator("summary").click()
+        expect(page.get_by_text("Read the model card", exact=False)).to_be_visible()
+        page.get_by_role("link", name="Clinician sign in").click()
+        expect(page).to_have_url(url + "/login")
+        expect(page.locator("#loginForm")).to_be_visible()
+        page.screenshot(path=f"preview/login-{width}.png", full_page=True, animations="disabled")
+        page.get_by_role("link", name="MediTrust", exact=True).click()
+        print(f"{width}px: landing, case transfer, reload, model details and sign-in passed")
     demo_link.focus()
     demo_link.press("Enter")
     expect(page).to_have_url(url + "/demo")
@@ -100,7 +122,8 @@ def check_viewport(browser, url, baseline, width, height):
         print(f"{width}px: three distinct cases, evidence, reset, reload and session isolation passed")
 
     page.goto(url + "/assessment?demo=true")
-    expect(page).to_have_url(url + "/")
+    expect(page).to_have_url(url + ("/" if baseline else "/login"))
+    expect(page.locator("#loginForm")).to_be_visible()
     expect(demo_link).to_be_visible()
     assert not errors, errors
     context.close()

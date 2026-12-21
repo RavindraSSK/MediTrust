@@ -113,7 +113,7 @@ export default function AssessmentPage() {
                 type="button"
                 onClick={() => {
                   logout();
-                  navigate("/", { replace: true });
+                  navigate("/login", { replace: true });
                 }}
               >
                 Logout

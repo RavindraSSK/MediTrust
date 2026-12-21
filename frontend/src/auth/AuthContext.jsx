@@ -118,7 +118,7 @@ export function RequireAuth({ roles, children }) {
   const location = useLocation();
 
   if (!isAuthenticated) {
-    return <Navigate to="/" replace state={{ from: location.pathname }} />;
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
   if (roles && roles.length && !roles.includes(user.role)) {
     return <Navigate to={dashboardPathForRole(user.role)} replace />;

@@ -46,6 +46,12 @@ jobs:
             sleep 1
           done
           python scripts/check_demo.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: entry-screen-previews
+          path: preview/*.png
+          retention-days: 7
       - name: Generate synthetic examples
         run: |
           pip install -r backend/requirements.txt -r ml/requirements.txt
