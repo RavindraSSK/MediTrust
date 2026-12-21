@@ -23,10 +23,11 @@ from __future__ import annotations
 import logging
 import re
 from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
 
 from ..observability import LLM_FAILURES, RAG_GENERATIONS
 from .query import RetrievalQuery, build_queries
-from .retriever import HybridRetriever, RetrievalResult
+from .retriever import HybridRetriever, RetrievalResult, tokenize
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ SYSTEM_INSTRUCTION = (
 )
 
 CITATION_RE = re.compile(r"\[S(\d+)\]")
-PERCENT_RE = re.compile(r"(\d{1,3}(?:\.\d+)?)\s?%")
+PERCENT_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)\s*(?:%|[Pp][Ee][Rr][Cc][Ee][Nn][Tt]\b)")
 DIAGNOSIS_RE = re.compile(
     r"\b(?:the patient|this patient|he|she|they)\s+(?:has|have|is suffering from|is diagnosed with)\s+"
     r"(?:coronary|heart disease|a heart attack|myocardial infarction)",
@@ -65,6 +66,37 @@ MAX_NARRATIVE_CHARS = 1600
 def first_sentences(text: str, count: int = 1) -> str:
     sentences = SENTENCE_SPLIT_RE.split(text.strip())
     return " ".join(sentences[:count]).strip()
+
+
+def _score_text(probability: float) -> str:
+    # Avoid suggesting certainty at the limits of the display precision.
+    if probability < 0.001:
+        return "<0.1%"
+    if probability > 0.999:
+        return ">99.9%"
+    # Match JavaScript toFixed(1) at exact half-tenths.
+    rounded = Decimal.from_float(float(probability) * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    return f"{rounded}%"
+
+
+def _shares_terms(sentence: str, source: dict) -> bool:
+    def terms(text):
+        words = tokenize(text.replace("-", " ").lower())
+        return {w for w in words if len(w) > 2 and w.isalpha()} - {
+            "estimate",
+            "risk",
+            "patient",
+            "model",
+            "level",
+            "score",
+            "band",
+            "high",
+            "low",
+            "medium",
+        }
+
+    passage = (source.get("excerpt") or "") + " " + (source.get("title") or "")
+    return bool(terms(CITATION_RE.sub("", sentence)) & terms(passage))
 
 
 class ClinicalContextService:
@@ -105,6 +137,7 @@ class ClinicalContextService:
 
         model_output = {
             "risk_probability": float(risk_probability),
+            # Preserve the legacy integer API field. Render from the full probability.
             "risk_percent": int(round(float(risk_probability) * 100)),
             "risk_level": risk_level,
             "triage_recommendation": triage_recommendation,
@@ -114,13 +147,18 @@ class ClinicalContextService:
         mode = "template"
         guardrails: dict | None = None
         if self.llm_enabled and citations:
-            candidate = self.llm.generate(
-                self._prompt(payload, model_output, evidence, citations),
-                system_instruction=SYSTEM_INSTRUCTION,
-                temperature=0.2,
-                max_output_tokens=450,
-            )
-            guardrails = self._check_guardrails(candidate, citations, model_output["risk_percent"])
+            try:
+                candidate = self.llm.generate(
+                    self._prompt(payload, model_output, evidence, citations),
+                    system_instruction=SYSTEM_INSTRUCTION,
+                    temperature=0.2,
+                    max_output_tokens=450,
+                )
+            except Exception:
+                # Preserve the retrieved context even if the optional writer fails.
+                logger.warning("Narrative provider unavailable")
+                candidate = None
+            guardrails = self._check_guardrails(candidate, citations, _score_text(risk_probability), risk_level)
             if guardrails["passed"]:
                 narrative = self._normalise_narrative(candidate)
                 mode = "llm"
@@ -131,6 +169,15 @@ class ClinicalContextService:
         if narrative is None:
             narrative = self._template_narrative(model_output, evidence, citations)
 
+        drivers = [q.feature for q in queries if q.kind == "feature"]
+        linked = {item["feature"] for item in evidence}
+        quality = {
+            "drivers": len(drivers),
+            "linked_drivers": len(linked),
+            "missing_features": [feature for feature in drivers if feature not in linked],
+            "cited_sources": len(set(CITATION_RE.findall(narrative))),
+            "verification": "structural" if mode == "llm" else "extractive" if citations else "unavailable",
+        }
         RAG_GENERATIONS.labels(mode).inc()
         return {
             "narrative": narrative,
@@ -145,6 +192,7 @@ class ClinicalContextService:
                 "top_k": self.top_k,
             },
             "guardrails": guardrails,
+            "quality": quality,
             "disclaimer": DISCLAIMER,
             "generated_at": datetime.now(UTC).isoformat(),
         }
@@ -180,9 +228,10 @@ class ClinicalContextService:
             if remaining <= 0:
                 break
             results = self.retriever.search(query.text, top_k=2, boost_features=query.boost_features)
-            if not results:
+            # A high similarity score alone cannot link a passage to a driver.
+            best = next((r for r in results if query.feature in r.passage.features), None)
+            if best is None:
                 continue
-            best = results[0]
             was_new = best.passage.id not in citation_by_passage
             cid = register(best)
             if was_new:
@@ -201,6 +250,8 @@ class ClinicalContextService:
             )
 
         for query in other_queries:
+            if len(citations) >= self.top_k:
+                break
             results = self.retriever.search(
                 query.text, top_k=1, boost_features=query.boost_features, exclude_ids=set(citation_by_passage)
             )
@@ -227,7 +278,7 @@ class ClinicalContextService:
         passages = "\n".join(f"[{c['id']}] ({c['citation']}) {c['excerpt']}" for c in citations)
         return (
             "MODEL OUTPUT (fixed; quote exactly, never recompute): "
-            f"predicted probability of coronary artery disease {model_output['risk_percent']}%, "
+            f"predicted probability of coronary artery disease {_score_text(model_output['risk_probability'])}, "
             f"risk band {model_output['risk_level']}, triage recommendation: {model_output['triage_recommendation']}.\n\n"
             f"PATIENT INPUTS: {self._patient_lines(payload)}.\n\n"
             f"LEADING SHAP CONTRIBUTORS: {drivers}.\n\n"
@@ -237,22 +288,54 @@ class ClinicalContextService:
 
     # ------------------------------------------------------------- guardrails
     @staticmethod
-    def _check_guardrails(candidate: str | None, citations: list[dict], risk_percent: int) -> dict:
+    def _check_guardrails(
+        candidate: str | None, citations: list[dict], risk_percent: str, risk_level: str = ""
+    ) -> dict:
         checks: dict[str, bool] = {}
-        if not candidate or not candidate.strip():
+        if not isinstance(candidate, str) or not candidate.strip():
             return {"passed": False, "checks": {"non_empty": False}, "failed_checks": ["non_empty"]}
 
         text = candidate.strip()
+        if len(text) > MAX_NARRATIVE_CHARS:
+            return {"passed": False, "checks": {"length_ok": False}, "failed_checks": ["length_ok"]}
         checks["non_empty"] = True
-        checks["length_ok"] = len(text) <= MAX_NARRATIVE_CHARS
+        checks["length_ok"] = True
 
         cited = {f"S{m}" for m in CITATION_RE.findall(text)}
         known = {c["id"] for c in citations}
         checks["has_citation"] = bool(cited)
         checks["citations_known"] = cited <= known
 
+        sentences = re.split(r"(?<=[.!?])\s+|[\r\n]+", text)
+        checks["citation_per_sentence"] = all(
+            re.search(r"\[S\d+\][.!?]?$", sentence) and re.search(r"[a-zA-Z]", CITATION_RE.sub("", sentence))
+            for sentence in sentences
+        )
+        checks["citation_format"] = not re.search(r"[\[\]]", CITATION_RE.sub("", text))
+        bands = re.findall(
+            r"\b(?:risk(?:\s+(?:band|level|category))?\s*(?:is\s+|:\s*|=\s*|\s+)"
+            r"(low|medium|moderate|high)|(low|medium|moderate|high)[ -]risk)\b",
+            text,
+            re.IGNORECASE,
+        )
+        checks["risk_band_consistent"] = all((a or b).lower() == risk_level.lower() for a, b in bands)
+        checks["no_directive"] = not re.search(
+            r"\b(?:prescribe|administer|initiate|discontinue|start|take|give|diagnose|diagnosis of|confirms)\b",
+            text,
+            re.IGNORECASE,
+        )
+        # A conservative relevance check, not entailment. Check every reference,
+        # including individual citations in multi-source sentences.
+        sources = {item["id"]: item for item in citations}
+        checks["source_terms_overlap"] = all(
+            _shares_terms(sentence, sources.get(f"S{number}", {}))
+            for sentence in sentences
+            for number in CITATION_RE.findall(sentence)
+        )
         percents = [float(p) for p in PERCENT_RE.findall(text)]
-        checks["risk_percent_consistent"] = all(abs(p - risk_percent) <= 1.0 for p in percents)
+        checks["risk_percent_consistent"] = not percents or (
+            not risk_percent.startswith(("<", ">")) and all(p == float(risk_percent[:-1]) for p in percents)
+        )
 
         checks["no_diagnosis_claim"] = DIAGNOSIS_RE.search(text) is None
         checks["no_markdown"] = not re.search(r"^\s*(?:[-*#]|\d+\.)\s", text, re.MULTILINE)
@@ -270,7 +353,7 @@ class ClinicalContextService:
     def _template_narrative(model_output: dict, evidence: list[dict], citations: list[dict]) -> str:
         sentences = [
             (
-                f"The model estimates a {model_output['risk_percent']}% probability of coronary artery disease, "
+                f"The model estimates a {_score_text(model_output['risk_probability'])} probability of coronary artery disease, "
                 f"which falls in the {model_output['risk_level']} risk band "
                 f"({model_output['triage_recommendation'].rstrip('.').lower()}); this section does not modify that estimate."
             )

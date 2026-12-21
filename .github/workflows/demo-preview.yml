@@ -7,6 +7,7 @@ on:
       - 'ml/**'
       - 'scripts/*demo.py'
       - 'scripts/check_clinical.py'
+      - 'scripts/check_live.py'
       - '.github/workflows/demo-preview.yml'
 permissions:
   contents: read
@@ -39,9 +40,13 @@ jobs:
           python -m playwright install chromium
           npm ci --prefix frontend
           npm run build --prefix frontend
-      - name: Exercise the signed-out route
+      - name: Exercise public and simulated clinical routes
         run: |
-          npm run preview --prefix frontend -- --strictPort &
+          cd frontend
+          node node_modules/vite/bin/vite.js preview --strictPort &
+          web=$!
+          trap 'kill "$web" || true' EXIT
+          cd ..
           for i in {1..30}; do
             if curl -fsS http://127.0.0.1:4173/demo >/dev/null; then break; fi
             sleep 1
@@ -80,6 +85,28 @@ jobs:
               assert abs(saved['baseline'] + sum(f['impact'] for f in saved['factors']) - saved['score']) < 1e-6
               print(key, case['version'], 'score, sources and SHAP sum checked')
           PY
+      - name: Verify real assessment and handoff with disposable SQLite
+        env:
+          ADMIN_EMAIL: admin@example.com
+          ADMIN_PASSWORD: TestAdmin@2026
+          APP_ENV: test
+        run: |
+          export DATABASE_URL="sqlite:///$RUNNER_TEMP/live.db"
+          python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8001 &
+          api=$!
+          cd frontend
+          node node_modules/vite/bin/vite.js preview --strictPort &
+          web=$!
+          trap 'kill "$api" "$web" || true' EXIT
+          cd ..
+          curl --retry 35 --retry-delay 2 --retry-connrefused -fsS http://127.0.0.1:8001/health/ready
+          python scripts/check_live.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-assessment
+          path: preview/live.png
+          retention-days: 7
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: guided-demo-preview

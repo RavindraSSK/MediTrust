@@ -95,7 +95,7 @@ def test_template_narrative_is_grounded_and_leaves_model_output_untouched(retrie
         "triage_recommendation": "Immediate physician evaluation recommended",
     }
     assert [e["feature"] for e in out["evidence"]] == ["ca", "trestbps"]
-    assert "87%" in out["narrative"] and "[S1]" in out["narrative"]
+    assert "87.3%" in out["narrative"] and "[S1]" in out["narrative"]
     assert any(c["doc_id"] == "acc-aha-2017-hypertension" for c in out["citations"])
     assert any(c["doc_id"] == "meditrust-model-methods-limitations" for c in out["citations"])
 
@@ -114,7 +114,7 @@ class _FakeLLM:
 
 def test_llm_narrative_is_accepted_when_it_cites_and_keeps_the_score(retriever):
     llm = _FakeLLM(
-        "The 87% estimate reflects two-vessel disease on fluoroscopy [S1]. Stage 2 hypertension adds risk [S2]."
+        "The 87.3% estimate reflects two-vessel disease on fluoroscopy [S1]. Stage 2 hypertension adds risk [S2]."
     )
     service = ClinicalContextService(retriever, llm=llm, use_llm=True, top_k=6)
     out = service.build(
@@ -180,7 +180,7 @@ def test_llm_guardrails_reject_ungrounded_or_altered_output(retriever, bad_text,
     )
     assert out["mode"] == "template"
     assert failed_check in out["guardrails"]["failed_checks"]
-    assert "87%" in out["narrative"]
+    assert "87.3%" in out["narrative"]
 
 
 def test_rag_endpoints_require_auth_and_expose_sources(client, doctor_token):
@@ -191,3 +191,73 @@ def test_rag_endpoints_require_auth_and_expose_sources(client, doctor_token):
     assert status["enabled"] and status["passages"] > 30 and status["llm_enabled"] is False
     search = client.get("/rag/search?q=left+ventricular+hypertrophy&k=2", headers=auth_header(doctor_token)).json()
     assert search["results"][0]["doc_id"] == "resting-ecg-lvh-st-t"
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("First claim lacks support. Another statement [S1].", "citation_per_sentence"),
+        ("Changed score 86% [S1].", "risk_percent_consistent"),
+        ("Changed score 89 percent [S1].", "risk_percent_consistent"),
+        ("Low risk [S1].", "risk_band_consistent"),
+        ("Risk band is medium [S1].", "risk_band_consistent"),
+        ("Risk is low based on vessel count [S1].", "risk_band_consistent"),
+        ("Risk level: Low [S1].", "risk_band_consistent"),
+        ("Uncited statement\nVessel count [S1].", "citation_per_sentence"),
+        ("Administer treatment [S1].", "no_directive"),
+        ("Additional source [unknown] [S1].", "citation_format"),
+        ("Astronomy and telescopes [S1].", "source_terms_overlap"),
+    ],
+)
+def test_fallback_on_failed_sentence_check(retriever, text, expected):
+    service = ClinicalContextService(retriever, llm=_FakeLLM(text))
+    out = service.build({"ca": 2}, 0.873, "High", "Review", [{"feature": "ca"}])
+    assert expected in out["guardrails"]["failed_checks"]
+    assert out["mode"] == "template" and text not in out["narrative"]
+    assert out["model_output"]["risk_probability"] == 0.873
+
+
+def test_unavailable_writer_preserves_citations(retriever):
+    class Offline(_FakeLLM):
+        def generate(self, *args, **kwargs):
+            raise TimeoutError
+
+    out = ClinicalContextService(retriever, llm=Offline(None)).build(
+        {"ca": 2}, 0.873, "High", "Review", [{"feature": "ca"}]
+    )
+    assert out["quality"]["linked_drivers"] == 1
+    assert out["quality"]["verification"] == "extractive"
+    assert out["guardrails"]["passed"] is False
+    assert out["quality"]["cited_sources"] == len(out["citations"]) > 0
+
+
+def test_no_passage_does_not_invent_evidence(retriever, monkeypatch):
+    monkeypatch.setattr(retriever, "search", lambda *args, **kwargs: [])
+    out = ClinicalContextService(retriever, llm=_FakeLLM("Ignored [S1].")).build(
+        {"ca": 2}, 0.873, "High", "Review", [{"feature": "ca"}]
+    )
+    assert not out["evidence"] and not out["citations"]
+    assert out["quality"]["missing_features"] == ["ca"]
+    assert out["quality"]["verification"] == "unavailable"
+    assert out["mode"] == "template" and "[S" not in out["narrative"]
+
+
+def test_citation_budget_includes_context_and_methods(retriever):
+    payload = {"ca": 2, "thal": 7, "trestbps": 156, "chol": 220}
+    out = ClinicalContextService(retriever, top_k=3).build(
+        payload, 0.873, "High", "Review", [{"feature": key} for key in payload]
+    )
+    assert len(out["citations"]) == 3
+    assert out["quality"]["drivers"] == 4
+    assert out["quality"]["missing_features"] == ["chol"]
+
+
+@pytest.mark.parametrize(
+    "probability,display",
+    [(0.99657, "99.7%"), (0.99995, ">99.9%"), (0.00004, "<0.1%"), (0.004, "0.4%"), (0.1225, "12.3%")],
+)
+def test_tail_scores_preserve_precision(retriever, probability, display):
+    band = "High" if probability > 0.5 else "Low"
+    out = ClinicalContextService(retriever).build({"ca": 2}, probability, band, "Review", [{"feature": "ca"}])
+    assert out["model_output"]["risk_probability"] == probability
+    assert f"estimates a {display} probability" in out["narrative"]

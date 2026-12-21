@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..config import settings
 from ..db import get_db
-from ..llm import gemini_client
 from ..ml_service import model_service
 from ..models import User
 from ..observability import PREDICTION_LATENCY, PREDICTIONS_TOTAL
@@ -52,23 +51,16 @@ CLINICAL_FEATURES = [
 ]
 
 
-def _legacy_gemini_summary(top_features, risk_level, risk_probability, triage, explanation_summary) -> str | None:
-    """Short 2-sentence summary kept for the existing UI; only runs when Gemini is configured."""
-    if not gemini_client.available or not top_features:
-        return None
-    labels = ", ".join(
-        f"{item.get('label') or item['feature']} ({item.get('direction') or 'affects risk'})"
-        for item in top_features[:3]
-    )
-    prompt = (
-        "Generate a 2 sentence clinical summary for this cardiovascular risk assessment. "
-        "Use simple professional language. Do not mention SHAP or AI. Do not give a diagnosis. "
-        "Do not add medication advice. Do not change the numbers.\n"
-        f"Risk level: {risk_level}.\nRisk probability: {int(round(risk_probability * 100))}%.\n"
-        f"Triage recommendation: {triage}.\nClinical explanation: {explanation_summary}.\n"
-        f"Key contributing factors: {labels}."
-    )
-    return gemini_client.generate(prompt, temperature=0.2, max_output_tokens=120)
+def _checked_summary(context: dict | None) -> str | None:
+    """Reuse only the checked narrative. Never call a second, ungrounded writer."""
+    if (
+        context
+        and context.get("mode") == "llm"
+        and (context.get("quality") or {}).get("verification") == "structural"
+        and (context.get("guardrails") or {}).get("passed")
+    ):
+        return context.get("narrative")
+    return None
 
 
 def _build_clinical_context(payload, prob, level, msg, top_features) -> dict | None:
@@ -105,7 +97,7 @@ def predict(
     top_features, all_features, base_value, explanation_summary = model_service.explain(payload, level)
 
     clinical_context = _build_clinical_context(payload, prob, level, msg, top_features)
-    gemini_summary = _legacy_gemini_summary(top_features, level, prob, msg, explanation_summary)
+    gemini_summary = _checked_summary(clinical_context)
 
     log = models.PredictionLog(
         full_name=compose_full_name(first_name, last_name),
@@ -313,9 +305,7 @@ def case_explainability(case_id: int, user: User = Depends(require_clinical_user
             payload, float(case.risk_probability or 0), risk_level, triage_recommendation, top_features
         )
 
-    gemini_summary = _legacy_gemini_summary(
-        top_features, risk_level, float(case.risk_probability or 0), triage_recommendation, explanation_summary
-    )
+    gemini_summary = _checked_summary(clinical_context)
     increasing = [feature_to_clinical_text(i) for i in top_features if i.get("direction") == "increases risk"]
     reducing = [feature_to_clinical_text(i) for i in top_features if i.get("direction") == "decreases risk"]
     clinical_summary = gemini_summary or build_fallback_explanation(top_features, risk_level)

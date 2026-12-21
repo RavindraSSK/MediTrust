@@ -1,5 +1,10 @@
 export function formatRiskPercent(probability) {
-  return `${Math.round((Number(probability) || 0) * 100)}%`;
+  if (probability == null || probability === "") return "N/A";
+  const value = Number(probability);
+  if (!Number.isFinite(value) || value < 0 || value > 1) return "N/A";
+  if (value < 0.001) return "<0.1%";
+  if (value > 0.999) return ">99.9%";
+  return (value * 100).toFixed(1) + "%";
 }
 
 export function formatPercent1(value) {
