@@ -198,6 +198,9 @@ class ModelService:
         self.s3_uri = s3_uri if s3_uri is not None else settings.model_s3_uri
         self._loaded: LoadedModel | None = None
         self._lock = threading.Lock()
+        # SHAP reuses a mutable masker. Bound its temporary working set to
+        # one explanation per worker without blocking ordinary predictions.
+        self._explain_lock = threading.Lock()
         self.last_error: str | None = None
 
     # ------------------------------------------------------------------ loading
@@ -243,15 +246,14 @@ class ModelService:
         if not self.background_path.exists():
             logger.warning("SHAP background data not found at %s", self.background_path)
             return None
-        df = pd.read_csv(self.background_path, encoding="utf-8-sig")
+        df = pd.read_csv(self.background_path, encoding="utf-8-sig", usecols=lambda name: name in FEATURE_ORDER)
         missing = [c for c in FEATURE_ORDER if c not in df.columns]
         if missing:
             logger.warning("Background data is missing columns %s", missing)
             return None
-        df = df[FEATURE_ORDER].copy()
         if len(df) > BACKGROUND_SAMPLE_SIZE:
             df = df.sample(n=BACKGROUND_SAMPLE_SIZE, random_state=42)
-        return df
+        return df[FEATURE_ORDER]
 
     def load(self, force: bool = False) -> LoadedModel:
         with self._lock:
@@ -384,10 +386,11 @@ class ModelService:
         X_dense = _to_dense(loaded.preprocessor.transform(self._frame(cleaned)))
 
         if loaded.explainer is not None:
-            shap_output = loaded.explainer(X_dense)
-            contributions = _extract_shap_array(shap_output)
-            base_value = _extract_base_value(shap_output)
-            all_features = aggregate_contributions(loaded.feature_names, contributions, cleaned)
+            with self._explain_lock:
+                shap_output = loaded.explainer(X_dense)
+                contributions = _extract_shap_array(shap_output)
+                base_value = _extract_base_value(shap_output)
+                all_features = aggregate_contributions(loaded.feature_names, contributions, cleaned)
         elif hasattr(loaded.model, "coef_"):
             coef = np.asarray(loaded.model.coef_, dtype=float).reshape(-1)
             contributions = X_dense[0] * coef

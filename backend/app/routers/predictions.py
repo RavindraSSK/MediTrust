@@ -7,9 +7,9 @@ import logging
 import time
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Body, Depends, HTTPException
-from sqlalchemy import select, true
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from sqlalchemy import case, func, select, true
+from sqlalchemy.orm import Session, defer
 
 from .. import models
 from ..config import settings
@@ -92,6 +92,12 @@ def visible_cases(user: User):
     return (owner == user.id) | owner.in_(partners)
 
 
+def prediction_list(db: Session):
+    return db.query(models.PredictionLog).options(
+        defer(models.PredictionLog.clinical_context), defer(models.PredictionLog.explanation_summary)
+    )
+
+
 def get_case_or_404(case_id: int, db: Session, user: User) -> models.PredictionLog:
     case = db.query(models.PredictionLog).filter(visible_cases(user)).filter(models.PredictionLog.id == case_id).first()
     if not case:
@@ -160,13 +166,7 @@ def predict(
 @router.get("/predictions/recent")
 def recent_predictions(limit: int = 10, user: User = Depends(require_clinical_user), db: Session = Depends(get_db)):
     limit = max(1, min(limit, 100))
-    rows = (
-        db.query(models.PredictionLog)
-        .filter(visible_cases(user))
-        .order_by(models.PredictionLog.id.desc())
-        .limit(limit)
-        .all()
-    )
+    rows = prediction_list(db).filter(visible_cases(user)).order_by(models.PredictionLog.id.desc()).limit(limit).all()
     return [serialize_prediction_log(r) for r in rows]
 
 
@@ -174,7 +174,7 @@ def recent_predictions(limit: int = 10, user: User = Depends(require_clinical_us
 def urgent_predictions(limit: int = 10, user: User = Depends(require_clinical_user), db: Session = Depends(get_db)):
     limit = max(1, min(limit, 100))
     rows = (
-        db.query(models.PredictionLog)
+        prediction_list(db)
         .filter(visible_cases(user))
         .filter(models.PredictionLog.risk_level == "High")
         .order_by(models.PredictionLog.id.desc())
@@ -186,24 +186,39 @@ def urgent_predictions(limit: int = 10, user: User = Depends(require_clinical_us
 
 @router.get("/dashboard/summary", tags=["Dashboard"])
 def dashboard_summary(user: User = Depends(require_clinical_user), db: Session = Depends(get_db)):
-    def count(level: str | None = None) -> int:
-        query = db.query(models.PredictionLog).filter(visible_cases(user))
-        if level:
-            query = query.filter(models.PredictionLog.risk_level == level)
-        return query.count()
-
-    escalations = db.query(models.CaseEscalation).join(models.PredictionLog).filter(visible_cases(user))
+    predictions = models.PredictionLog
+    total, urgent, medium, low = (
+        db.query(
+            func.count(predictions.id),
+            func.count(case((predictions.risk_level == "High", 1))),
+            func.count(case((predictions.risk_level == "Medium", 1))),
+            func.count(case((predictions.risk_level == "Low", 1))),
+        )
+        .filter(visible_cases(user))
+        .one()
+    )
+    escalation = models.CaseEscalation
+    opened, reviewed = (
+        db.query(
+            func.count(case((escalation.status == "Escalated", 1))),
+            func.count(case((escalation.status == "Reviewed", 1))),
+        )
+        .join(predictions)
+        .filter(visible_cases(user))
+        .one()
+    )
+    total_users = pending = None
+    if user.role == ROLE_ADMIN:
+        total_users, pending = db.query(func.count(User.id), func.count(case((User.role_status == "pending", 1)))).one()
     return {
-        "total_predictions": count(),
-        "urgent_cases": count("High"),
-        "medium_cases": count("Medium"),
-        "low_cases": count("Low"),
-        "total_users": db.query(User).count() if user.role == ROLE_ADMIN else None,
-        "pending_users": db.query(User).filter(User.role_status == "pending").count()
-        if user.role == ROLE_ADMIN
-        else None,
-        "open_escalations": escalations.filter(models.CaseEscalation.status == "Escalated").count(),
-        "reviewed_escalations": escalations.filter(models.CaseEscalation.status == "Reviewed").count(),
+        "total_predictions": total,
+        "urgent_cases": urgent,
+        "medium_cases": medium,
+        "low_cases": low,
+        "total_users": total_users,
+        "pending_users": pending,
+        "open_escalations": opened,
+        "reviewed_escalations": reviewed,
         "model_version": model_service.model_version,
     }
 
@@ -212,7 +227,7 @@ def dashboard_summary(user: User = Depends(require_clinical_user), db: Session =
 @router.get("/cases/triage-queue", tags=["Cases"])
 def triage_queue(user: User = Depends(require_clinical_user), db: Session = Depends(get_db)):
     rows = (
-        db.query(models.PredictionLog)
+        prediction_list(db)
         .filter(visible_cases(user))
         .order_by(models.PredictionLog.created_at.desc(), models.PredictionLog.id.desc())
         .limit(100)
@@ -262,6 +277,7 @@ def escalate_case(
 def doctor_escalations(user: User = Depends(require_roles(ROLE_DOCTOR, ROLE_ADMIN)), db: Session = Depends(get_db)):
     rows = (
         db.query(models.CaseEscalation, models.PredictionLog)
+        .options(defer(models.PredictionLog.clinical_context), defer(models.PredictionLog.explanation_summary))
         .join(models.PredictionLog, models.CaseEscalation.case_id == models.PredictionLog.id)
         .filter(visible_cases(user))
         .order_by(models.CaseEscalation.created_at.desc(), models.CaseEscalation.id.desc())
@@ -375,65 +391,65 @@ def case_explainability(case_id: int, user: User = Depends(require_clinical_user
 
 
 # ----------------------------------------------------------------- patients
-def _unique_patients(rows, limit: int) -> list[dict]:
-    seen: set[tuple] = set()
-    patients: list[dict] = []
-    for row in rows:
-        key = (row.first_name or "", row.last_name or "", row.full_name or "")
-        if key in seen:
-            continue
-        seen.add(key)
-        patients.append(serialize_prediction_log(row))
-        if len(patients) >= limit:
-            break
-    return patients
+def _latest_patients(db: Session, user: User, limit: int, search: str = ""):
+    """Rank only the visible IDs; hydrate at most one record per name group."""
+    p = models.PredictionLog
+    order = (p.created_at.desc().nulls_last(), p.id.desc())
+    ranks = db.query(
+        p.id.label("case_id"),
+        p.created_at.label("created_at"),
+        func.row_number()
+        .over(
+            partition_by=(func.coalesce(p.first_name, ""), func.coalesce(p.last_name, ""), p.full_name),
+            order_by=order,
+        )
+        .label("rn"),
+    ).filter(visible_cases(user), p.full_name.isnot(None), p.full_name != "")
+    if search:
+        ranks = ranks.filter(p.full_name.ilike(f"%{search}%"))
+    ranked = ranks.subquery()
+    selected = (
+        select(ranked.c.case_id)
+        .where(ranked.c.rn == 1)
+        .order_by(ranked.c.created_at.desc().nulls_last(), ranked.c.case_id.desc())
+        .limit(limit)
+    )
+    rows = prediction_list(db).filter(p.id.in_(selected)).order_by(*order).all()
+    return [serialize_prediction_log(row) for row in rows]
 
 
 @router.get("/patients/recent", tags=["Patients"])
 def recent_patients(limit: int = 5, user: User = Depends(require_clinical_user), db: Session = Depends(get_db)):
-    rows = (
-        db.query(models.PredictionLog)
-        .filter(visible_cases(user))
-        .filter(models.PredictionLog.full_name.isnot(None))
-        .filter(models.PredictionLog.full_name != "")
-        .order_by(models.PredictionLog.created_at.desc(), models.PredictionLog.id.desc())
-        .all()
-    )
-    return _unique_patients(rows, max(1, min(limit, 20)))
+    return _latest_patients(db, user, max(1, min(limit, 20)))
 
 
 @router.get("/patients/search", tags=["Patients"], deprecated=True)
 def search_patients(q: str = "", user: User = Depends(require_clinical_user), db: Session = Depends(get_db)):
     query = q.strip()
-    if not query:
-        return []
-    rows = (
-        db.query(models.PredictionLog)
-        .filter(visible_cases(user))
-        .filter(models.PredictionLog.full_name.isnot(None))
-        .filter(models.PredictionLog.full_name.ilike(f"%{query}%"))
-        .order_by(models.PredictionLog.created_at.desc(), models.PredictionLog.id.desc())
-        .all()
+    return _latest_patients(db, user, 20, query) if query else []
+
+
+def _records_page(db: Session, user: User, first_name: str, last_name: str, limit: int, before_id: int | None):
+    p = models.PredictionLog
+    query = prediction_list(db).filter(
+        visible_cases(user), p.first_name == first_name.strip(), p.last_name == last_name.strip()
     )
-    return _unique_patients(rows, 20)
+    if before_id is not None:
+        query = query.filter(p.id < before_id)
+    rows = query.order_by(p.id.desc()).limit(limit).all()
+    return [serialize_prediction_log(row) for row in rows]
 
 
 @router.get("/patients/records", tags=["Patients"], deprecated=True)
 def patient_records(
     first_name: str,
     last_name: str,
+    limit: int = Query(default=50, ge=1, le=100),
+    before_id: int | None = Query(default=None, ge=1),
     user: User = Depends(require_clinical_user),
     db: Session = Depends(get_db),
 ):
-    rows = (
-        db.query(models.PredictionLog)
-        .filter(visible_cases(user))
-        .filter(models.PredictionLog.first_name == first_name.strip())
-        .filter(models.PredictionLog.last_name == last_name.strip())
-        .order_by(models.PredictionLog.created_at.desc(), models.PredictionLog.id.desc())
-        .all()
-    )
-    return [serialize_prediction_log(row) for row in rows]
+    return _records_page(db, user, first_name, last_name, limit, before_id)
 
 
 # Keep names out of URLs and proxy access logs in the current web client.
@@ -450,7 +466,9 @@ def search_by_name(
 def records_by_name(
     first_name: str = Body(max_length=80),
     last_name: str = Body(max_length=80),
+    limit: int = Body(default=50, ge=1, le=100),
+    before_id: int | None = Body(default=None, ge=1),
     user: User = Depends(require_clinical_user),
     db: Session = Depends(get_db),
 ):
-    return patient_records(first_name, last_name, user, db)
+    return _records_page(db, user, first_name, last_name, limit, before_id)

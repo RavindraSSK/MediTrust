@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { fetchPatientRecords, fetchRecentPatients, searchPatients } from "../api/endpoints.js";
@@ -6,9 +6,11 @@ import { useAuth } from "../auth/AuthContext.jsx";
 import { useBodyClass } from "../hooks/useBodyClass.js";
 import { formatDateTime, formatRiskPercent } from "../lib/format.js";
 
-function PatientDetail({ records, state }) {
-  if (state === "loading") return <div className="patient-detail-empty">Loading patient record...</div>;
-  if (state === "error") return <div className="patient-detail-empty">Unable to load patient record right now.</div>;
+const PAGE_SIZE = 20;
+
+function PatientDetail({ records, state, hasMore, onLoadOlder }) {
+  if (state === "loading") return <div className="patient-detail-empty" role="status">Loading patient record...</div>;
+  if (state === "error") return <div className="patient-detail-empty" role="alert">Unable to load the history. Select the patient again to retry.</div>;
   if (!records) return <div className="patient-detail-empty">Select a patient record to view saved assessment data.</div>;
   if (!records.length) return <div className="patient-detail-empty">No risk assessment data found for this patient.</div>;
 
@@ -49,7 +51,11 @@ function PatientDetail({ records, state }) {
         <div className="field-card"><label>Vessel Count</label><div className="patient-metric-value">{latest.ca ?? "N/A"}</div></div>
       </div>
       <div className="patient-history-box">
-        <h4>Previous Records</h4>
+        <h4>Assessment history</h4>
+        <p role="status" className="section-subtitle">
+          {records.length} {records.length === 1 ? "assessment" : "assessments"} shown · Newest first
+          {state === "appending" ? " · Loading older assessments…" : !hasMore ? " · End of history" : ""}
+        </p>
         <div className="history-list">
           {records.map((record) => (
             <div className="history-item" key={record.id}>
@@ -61,6 +67,12 @@ function PatientDetail({ records, state }) {
             </div>
           ))}
         </div>
+        {state === "appendError" && <p role="alert">Unable to load older assessments. Your current results are still available.</p>}
+        {hasMore && (
+          <button type="button" className="btn-secondary" disabled={state === "appending"} onClick={onLoadOlder}>
+            {state === "appending" ? "Loading…" : state === "appendError" ? "Retry older assessments" : "Load older"}
+          </button>
+        )}
       </div>
     </>
   );
@@ -78,43 +90,80 @@ export default function PatientsPage() {
   const [recordState, setRecordState] = useState("idle");
   const [selected, setSelected] = useState(null);
 
-  const selectPatient = useCallback(async (firstName, lastName) => {
-    setSelected(`${firstName}|${lastName}`);
-    setRecordState("loading");
+  const [hasMore, setHasMore] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const listRequest = useRef(null);
+  const historyRequest = useRef(null);
+
+  const cancelRequests = useCallback(() => {
+    listRequest.current?.abort();
+    historyRequest.current?.abort();
+  }, []);
+
+  const selectPatient = useCallback(async (patient, beforeId) => {
+    historyRequest.current?.abort();
+    const request = new AbortController();
+    historyRequest.current = request;
+    const { signal } = request;
+    const append = beforeId != null;
+    if (!append) {
+      setSelected(patient);
+      setRecords(null);
+      setHasMore(false);
+    }
+    setRecordState(append ? "appending" : "loading");
     try {
-      const rows = await fetchPatientRecords(firstName || "", lastName || "");
-      setRecords(rows);
+      // Fetch one extra record only to determine whether another page exists.
+      const rows = await fetchPatientRecords(patient.first_name || "", patient.last_name || "", {
+        limit: PAGE_SIZE + 1, beforeId, signal,
+      });
+      if (signal.aborted) return;
+      if (!Array.isArray(rows) || rows.some((row, index) =>
+        !Number.isInteger(row.id) || (index ? row.id >= rows[index - 1].id : append && row.id >= beforeId)
+      )) throw new Error("Unexpected history page");
+      const page = rows.slice(0, PAGE_SIZE);
+      setRecords((current) => append ? [...current, ...page] : page);
+      setHasMore(rows.length > PAGE_SIZE);
       setRecordState("ready");
     } catch {
-      setRecordState("error");
+      if (!signal.aborted) setRecordState(append ? "appendError" : "error");
     }
   }, []);
 
   const loadList = useCallback(
     async (searchTerm) => {
+      cancelRequests();
+      const request = new AbortController();
+      listRequest.current = request;
+      const { signal } = request;
+      setPatients([]);
+      setSelected(null);
+      setRecords(null);
+      setHasMore(false);
+      setRecordState("idle");
+      setSearching(Boolean(searchTerm));
       setListState("loading");
       setListMessage(searchTerm ? "Searching patients..." : "");
       try {
-        const items = searchTerm ? await searchPatients(searchTerm) : await fetchRecentPatients(5);
+        const items = searchTerm ? await searchPatients(searchTerm, signal) : await fetchRecentPatients(5, signal);
+        if (signal.aborted) return;
+        if (!Array.isArray(items)) throw new Error("Unexpected patient list");
         setPatients(items);
         setListState("ready");
-        if (items.length) {
-          await selectPatient(items[0].first_name || "", items[0].last_name || "");
-        } else {
-          setRecords([]);
-          setRecordState(searchTerm ? "ready" : "idle");
-        }
+        if (items.length) selectPatient(items[0]);
       } catch {
+        if (signal.aborted) return;
         setListState("error");
         setListMessage(searchTerm ? "Search failed. Please try again." : "Unable to load recent patients.");
       }
     },
-    [selectPatient]
+    [cancelRequests, selectPatient]
   );
 
   useEffect(() => {
     loadList("");
-  }, [loadList]);
+    return cancelRequests;
+  }, [loadList, cancelRequests, user?.id]);
 
   const runSearch = () => loadList(query.trim());
 
@@ -132,7 +181,7 @@ export default function PatientsPage() {
             <div className="actions nav-links">
               <Link to="/assessment" className="btn-secondary result-link-btn">New Assessment</Link>
               <Link to={dashboardPath} className="btn-secondary result-link-btn">Dashboard</Link>
-              <button id="logoutBtn" className="btn-secondary" type="button" onClick={() => { logout(); navigate("/login", { replace: true }); }}>Logout</button>
+              <button id="logoutBtn" className="btn-secondary" type="button" onClick={() => { cancelRequests(); logout(); navigate("/login", { replace: true }); }}>Logout</button>
             </div>
           </div>
           <div className="pill">Patient Records</div>
@@ -153,7 +202,7 @@ export default function PatientsPage() {
             </div>
           </div>
           <div className="patient-search-row">
-            <input id="patientSearchInput" type="text" placeholder="Search patient name" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); runSearch(); } }} />
+            <input id="patientSearchInput" aria-label="Search patient name" maxLength={161} type="text" placeholder="Search patient name" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); runSearch(); } }} />
             <button id="patientSearchBtn" className="btn-secondary" type="button" onClick={runSearch}>Search</button>
           </div>
         </div>
@@ -162,21 +211,22 @@ export default function PatientsPage() {
           <div className="section-box patient-list-box">
             <div className="section-header">
               <div>
-                <div className="section-title">Recent Patients</div>
-                <div className="section-subtitle">The five latest patients with saved risk assessment records.</div>
+                <div className="section-title">{searching ? "Search results" : "Recent Patients"}</div>
+                <div className="section-subtitle">{searching ? "Patients whose names match your search." : "The five latest patients with saved risk assessment records."}</div>
               </div>
             </div>
-            <div id="patientList" className="patient-list">
+            <div id="patientList" className="patient-list" aria-live="polite">
               {listState === "loading" ? <div className="patient-empty-state">{listMessage || "Loading patients..."}</div> : null}
               {listState === "error" ? <div className="patient-empty-state">{listMessage}</div> : null}
-              {listState === "ready" && !patients.length ? <div className="patient-empty-state">No patient records found yet.</div> : null}
+              {listState === "ready" && !patients.length ? <div className="patient-empty-state">{searching ? "No matching names. Try another search." : "No patient records found yet."}</div> : null}
               {listState === "ready"
                 ? patients.map((item) => (
                     <button
                       type="button"
-                      className={`patient-item${selected === `${item.first_name || ""}|${item.last_name || ""}` ? " is-selected" : ""}`}
+                      className={`patient-item${selected === item ? " is-selected" : ""}`}
                       key={item.id}
-                      onClick={() => selectPatient(item.first_name || "", item.last_name || "")}
+                      aria-pressed={selected === item}
+                      onClick={() => selectPatient(item)}
                     >
                       <div className="patient-item-head">
                         <strong>{item.full_name || "Unknown patient"}</strong>
@@ -197,11 +247,16 @@ export default function PatientsPage() {
             <div className="section-header">
               <div>
                 <div className="section-title">Patient Risk Assessment Data</div>
-                <div className="section-subtitle">Click a patient on the left to inspect their latest record and previous assessments.</div>
+                <div className="section-subtitle">History groups records by first and last name. Different people can share a name.</div>
               </div>
             </div>
             <div id="patientDetail">
-              <PatientDetail records={records} state={recordState} />
+              <PatientDetail
+                records={records}
+                state={recordState}
+                hasMore={hasMore}
+                onLoadOlder={() => selectPatient(selected, records.at(-1).id)}
+              />
             </div>
           </div>
         </div>

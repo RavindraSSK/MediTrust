@@ -133,3 +133,89 @@ jobs:
           tags: meditrust-frontend:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  postgres:
+    name: PostgreSQL API regression
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: meditrust
+          POSTGRES_PASSWORD: ci-test-only
+          POSTGRES_DB: meditrust_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U meditrust -d meditrust_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+            ml/requirements.txt
+      - run: pip install -r backend/requirements-dev.txt -r ml/requirements.txt
+      - name: PostgreSQL clinical and query regression
+        env:
+          MEDITRUST_TEST_DATABASE_URL: postgresql://meditrust:ci-test-only@127.0.0.1:5432/meditrust_test
+          OPENBLAS_NUM_THREADS: "1"
+          OMP_NUM_THREADS: "1"
+        run: pytest -q backend/tests -p no:cacheprovider
+
+  benchmark:
+    name: Synthetic before/after benchmark
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 34e0e0fdd04cb778e789b5ede8df12d9e38cc7c7
+          path: baseline
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+            ml/requirements.txt
+      - run: pip install -r backend/requirements-dev.txt -r ml/requirements.txt
+      - name: Measure both versions on identical data
+        run: |
+          python scripts/benchmark_backend.py --repo baseline --output before.json
+          python scripts/benchmark_backend.py --repo . --output after.json
+          python - <<'PY'
+          import json, math
+          before, after = (json.load(open(p)) for p in ('before.json', 'after.json'))
+          for name, result in after["endpoints"].items():
+              old = before["endpoints"][name]
+              assert result["result"] == old["result"], name
+              assert result["sql_statements"] <= old["sql_statements"], name
+              print(name, "ORM rows", old["orm_rows"], "->", result["orm_rows"],
+                    "p50 ms", old["p50_ms"], "->", result["p50_ms"],
+                    "SQL", old["sql_statements"], "->", result["sql_statements"])
+          for name, limit in (("recent", 5), ("search", 20)):
+              assert after["endpoints"][name]["orm_rows"] <= limit
+              assert before["endpoints"][name]["orm_rows"] > limit
+          old, new = before["prediction"], after["prediction"]
+          assert old["risk_level"] == new["risk_level"]
+          assert math.isclose(old["risk_probability"], new["risk_probability"], abs_tol=1e-9)
+          assert math.isclose(old["base_value"], new["base_value"], abs_tol=1e-6)
+          assert old["impacts"].keys() == new["impacts"].keys()
+          assert all(math.isclose(old["impacts"][key], new["impacts"][key], abs_tol=1e-6) for key in old["impacts"])
+          print("Prediction and SHAP parity verified.")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-backend-benchmark
+          path: |
+            before.json
+            after.json
