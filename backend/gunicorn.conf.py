@@ -2,8 +2,10 @@
 
 import os
 
-bind = os.getenv("GUNICORN_BIND", "0.0.0.0:8000")
-workers = int(os.getenv("GUNICORN_WORKERS", "2"))
+# Each process owns a model, SHAP background and retrieval index. Start small,
+# then raise GUNICORN_WORKERS only after measuring peak memory per process.
+bind = os.getenv("GUNICORN_BIND") or f"0.0.0.0:{os.getenv('PORT') or '8000'}"
+workers = int(os.getenv("GUNICORN_WORKERS", "1"))
 worker_class = "uvicorn.workers.UvicornWorker"
 timeout = int(os.getenv("GUNICORN_TIMEOUT", "120"))
 graceful_timeout = 30

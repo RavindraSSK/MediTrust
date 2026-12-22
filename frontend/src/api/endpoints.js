@@ -24,10 +24,15 @@ export const saveDoctorDecision = (escalationId, decision, note = "") =>
 export const fetchExplainability = (caseId) => api.get(`/cases/${caseId}/explainability`);
 
 // ---------------------------------------------------------------- patients
-export const fetchRecentPatients = (limit = 5) => api.get(`/patients/recent?limit=${limit}`);
-export const searchPatients = (query) => api.post("/patients/search", { q: query });
-export const fetchPatientRecords = (firstName, lastName) =>
-  api.post("/patients/records", { first_name: firstName, last_name: lastName });
+export const fetchRecentPatients = (limit = 5, signal) => api.get(`/patients/recent?limit=${limit}`, { signal });
+export const searchPatients = (query, signal) => api.post("/patients/search", { q: query }, { signal });
+export const fetchPatientRecords = (firstName, lastName, { limit = 50, beforeId, signal } = {}) =>
+  api.post("/patients/records", {
+    first_name: firstName,
+    last_name: lastName,
+    limit,
+    ...(beforeId != null ? { before_id: beforeId } : {}),
+  }, { signal });
 
 // ---------------------------------------------------------------- admin
 export const fetchAdminUsers = () => api.get("/admin/users");

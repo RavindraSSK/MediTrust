@@ -27,8 +27,13 @@ def check_viewport(browser, url, width, height):
                    age=48, trestbps=114, chol=185, risk_level="Low", risk_probability=0.08, priority="Routine")
     rows = [case, routine]
     events = []
+    patient = dict(case, first_name="Alex", last_name="Demo")
+    history = [dict(patient, id=100 + i, risk_probability=0.4 + i / 100) for i in reversed(range(25))]
+    history_requests = []
+    history_failed = False
 
     def mock(route):
+        nonlocal history_failed
         req = route.request
         if req.resource_type not in {"xhr", "fetch"} and req.method == "GET":
             return route.continue_()
@@ -73,7 +78,22 @@ def check_viewport(browser, url, width, height):
             return route.fulfill(headers=headers, json=dict(case_id=43, risk_level="High", risk_probability=.73,
                 base_value=.5, all_features=[dict(feature="age", impact=.25), dict(feature="chol", impact=-.02)],
                 clinical_context=context_data))
+        if req.method == "POST" and path == "/patients/search":
+            assert req.post_data_json == {"q": "Alex"}
+            return route.fulfill(json=[history[0]], headers=headers)
+        if req.method == "POST" and path == "/patients/records":
+            body = req.post_data_json
+            assert body["first_name"] == "Alex" and body["last_name"] == "Demo"
+            assert body["limit"] == 21
+            cursor = body.get("before_id")
+            history_requests.append(cursor)
+            if cursor is not None and not history_failed:
+                history_failed = True
+                return route.fulfill(status=503, json={}, headers=headers)
+            result = [row for row in history if cursor is None or row["id"] < cursor]
+            return route.fulfill(json=result[:21], headers=headers)
         responses = {
+            "/patients/recent": [history[0]],
             "/auth/me": user,
             "/dashboard/summary": dict(total_users=5, pending_users=2, total_predictions=2, urgent_cases=1,
                                        medium_cases=0, low_cases=1, open_escalations=int(case["status"] == "Escalated")),
@@ -159,6 +179,20 @@ def check_viewport(browser, url, width, height):
         find("#nurseStatus").select_option("sent")
         expect(queue).to_contain_text("Escalated")
         assert writes == ["escalate"]
+        page.goto(url + "/patients")
+        expect(find(".history-item")).to_have_count(20)
+        expect(find(".patient-history-box")).to_contain_text("20 assessments shown")
+        page.get_by_role("button", name="Load older").click()
+        expect(page.get_by_role("button", name="Retry older assessments")).to_be_visible()
+        expect(find(".history-item")).to_have_count(20)
+        page.get_by_role("button", name="Retry older assessments").click()
+        expect(find(".history-item")).to_have_count(25)
+        expect(find(".patient-history-box")).to_contain_text("End of history")
+        assert history_requests == [None, 105, 105], history_requests
+        find("#patientSearchInput").fill("Alex")
+        find("#patientSearchBtn").click()
+        expect(find(".history-item")).to_have_count(20)
+        print(f"{width}px: patient pagination, retry, and search passed")
         logout()
 
         login("Doctor")

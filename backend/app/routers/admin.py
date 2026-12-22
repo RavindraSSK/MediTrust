@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from .. import models
 from ..config import settings
@@ -182,11 +182,17 @@ def admin_delete_doctor_nurse_assignment(
 def admin_cases(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     rows = (
         db.query(models.PredictionLog)
+        .options(defer(models.PredictionLog.clinical_context), defer(models.PredictionLog.explanation_summary))
         .order_by(models.PredictionLog.created_at.desc(), models.PredictionLog.id.desc())
         .limit(100)
         .all()
     )
-    escalations = {item.case_id: item for item in db.query(models.CaseEscalation).all()}
+    escalations = {
+        item.case_id: item
+        for item in db.query(models.CaseEscalation)
+        .filter(models.CaseEscalation.case_id.in_([row.id for row in rows]))
+        .all()
+    }
     return [serialize_triage_case(row, escalations.get(row.id)) for row in rows]
 
 

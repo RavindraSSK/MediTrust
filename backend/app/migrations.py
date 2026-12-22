@@ -37,6 +37,17 @@ ADDED_COLUMNS = [
     ("case_escalations", "reviewed_at", "DATETIME", "TIMESTAMPTZ"),
 ]
 
+# Static, portable DDL. Also applied to databases created before these indexes.
+INDEX_DDL = (
+    "CREATE INDEX IF NOT EXISTS ix_predictions_owner_id ON prediction_logs (created_by_user_id, id)",
+    "CREATE INDEX IF NOT EXISTS ix_predictions_band_id ON prediction_logs (risk_level, id)",
+    "CREATE INDEX IF NOT EXISTS ix_predictions_name_id ON prediction_logs (first_name, last_name, id)",
+    "CREATE INDEX IF NOT EXISTS ix_predictions_created_id ON prediction_logs (created_at, id)",
+    "CREATE INDEX IF NOT EXISTS ix_assignments_nurse_doctor ON doctor_nurse_assignments (nurse_id, doctor_id)",
+    "CREATE INDEX IF NOT EXISTS ix_escalations_status ON case_escalations (status)",
+)
+
+
 NAME_BACKFILL_TABLES = ["users", "assessments", "prediction_logs"]
 
 
@@ -82,6 +93,8 @@ def run_migrations(engine: Engine) -> None:
                 conn.execute(
                     text(f"UPDATE {table} SET last_name = '' WHERE last_name IS NULL AND full_name IS NOT NULL")
                 )
+            for statement in INDEX_DDL:
+                conn.execute(text(statement))
             return
 
         if dialect == "postgresql":
@@ -110,6 +123,8 @@ def run_migrations(engine: Engine) -> None:
                         """
                     )
                 )
+            for statement in INDEX_DDL:
+                conn.execute(text(statement))
             return
 
         logger.warning("No migration routine for dialect %s; relying on create_all only", dialect)

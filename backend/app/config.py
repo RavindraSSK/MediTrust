@@ -125,6 +125,9 @@ class Settings:
 
     database_url: str = env_str("DATABASE_URL", f"sqlite:///{BACKEND_DIR / 'meditrust_dev.db'}")
 
+    db_pool_size: int = max(1, env_int("DB_POOL_SIZE", 2))
+    db_max_overflow: int = max(0, env_int("DB_MAX_OVERFLOW", 1))
+
     jwt_secret: str = field(default_factory=_resolve_jwt_secret)
     jwt_algorithm: str = env_str("JWT_ALGORITHM", "HS256")
     jwt_expire_minutes: int = env_int("JWT_EXPIRE_MINUTES", 12 * 60)

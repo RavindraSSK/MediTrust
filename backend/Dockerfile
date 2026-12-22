@@ -2,7 +2,14 @@
 # Build from the repository root:  docker build -f backend/Dockerfile .
 FROM python:3.11-slim AS runtime
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
+# Avoid multiplying native thread pools across concurrent API requests.
+# Operators can override individual limits at container startup.
+ENV OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    NUMEXPR_NUM_THREADS=1 \
+    NUMBA_NUM_THREADS=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -29,6 +36,6 @@ WORKDIR /app/backend
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8000/health/ready || exit 1
+    CMD curl -fsS "http://127.0.0.1:${PORT:-8000}/health/ready" || exit 1
 
 CMD ["gunicorn", "-c", "gunicorn.conf.py", "app.main:app"]

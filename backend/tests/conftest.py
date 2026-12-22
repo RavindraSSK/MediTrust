@@ -12,6 +12,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 
@@ -19,7 +20,16 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
 
 _TMP = tempfile.mkdtemp(prefix="meditrust-tests-")
-os.environ["DATABASE_URL"] = f"sqlite:///{_TMP}/test.db"
+_test_url = os.environ.get("MEDITRUST_TEST_DATABASE_URL")
+if _test_url:
+    target = urlparse(_test_url)
+    if (
+        target.scheme != "postgresql"
+        or target.hostname not in {"127.0.0.1", "localhost"}
+        or target.path != "/meditrust_test"
+    ):
+        raise RuntimeError("Use a disposable local PostgreSQL database named meditrust_test")
+os.environ["DATABASE_URL"] = _test_url or f"sqlite:///{_TMP}/test.db"
 os.environ["ADMIN_EMAIL"] = "admin@example.com"
 os.environ["ADMIN_PASSWORD"] = "TestAdmin@2026"
 os.environ["JWT_SECRET"] = "test-secret-not-for-production"
