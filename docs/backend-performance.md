@@ -25,7 +25,7 @@ SHAP access is serialized per worker. This protects shared explainer state but c
 
 ## Reproducible checks
 
-CI compares two checkouts on the same runner and identical 3,000 synthetic assessments with 8 KiB contexts. It asserts response parity, reduced ORM materialization and no increase in SQL statement count; a synthetic real-model prediction asserts risk and SHAP parity. Latency and process peak RSS are observations, not pass/fail timing thresholds. RSS is measured for one TestClient process, not a deployed container or multi-worker process, and cannot establish hosting capacity. All data are synthetic; no cloud account or paid model API is required.
+CI compares two checkouts on the same runner and identical 3,000 synthetic assessments with 8 KiB contexts. It asserts response parity, reduced ORM materialization and no increase in SQL statement count; a synthetic real-model prediction asserts risk and SHAP parity with the same NumPy permutation seed (test only). Latency and process peak RSS are observations, not pass/fail timing thresholds. RSS is measured for one TestClient process, not a deployed container or multi-worker process, and cannot establish hosting capacity. All data are synthetic; no cloud account or paid model API is required.
 
 Run locally in an installed environment:
 
@@ -34,4 +34,4 @@ python scripts/benchmark_backend.py --repo . --output after.json
 pytest backend/tests -p no:cacheprovider
 ```
 
-The PostgreSQL CI job uses its own disposable database and runs the backend test suite. Do not point the tests at a real clinical database. The browser test covers first page, failed older-page retry, successful append, and search reset at desktop and mobile widths.
+PostgreSQL provider URLs use the installed psycopg2 driver explicitly, including under SQLAlchemy 2.1. The PostgreSQL CI job uses its own disposable database and runs the backend test suite. Do not point the tests at a real clinical database. The browser test covers first page, failed older-page retry, successful append, and search reset at desktop and mobile widths.

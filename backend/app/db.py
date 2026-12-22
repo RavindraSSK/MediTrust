@@ -10,6 +10,12 @@ from .config import settings
 logger = logging.getLogger(__name__)
 
 DATABASE_URL = settings.database_url
+# SQLAlchemy 2.1 changed its implicit PostgreSQL driver. Use the installed
+# psycopg2 driver explicitly for ordinary provider connection strings.
+for prefix in ("postgresql://", "postgres://"):
+    if DATABASE_URL.startswith(prefix):
+        DATABASE_URL = DATABASE_URL.replace(prefix, "postgresql+psycopg2://", 1)
+        break
 
 engine_kwargs: dict = {"pool_pre_ping": True}
 if settings.is_sqlite:

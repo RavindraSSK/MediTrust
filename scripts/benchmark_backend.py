@@ -32,6 +32,7 @@ def run(repo, output):
             NUMEXPR_NUM_THREADS="1",
         )
         sys.path.insert(0, str(repo.resolve() / "backend"))
+        import numpy as np
         from fastapi.testclient import TestClient
         from sqlalchemy import event, insert, select
 
@@ -127,6 +128,10 @@ def run(repo, output):
             )
             durations = []
             for i in range(3):
+                # Match the existing demo export: the permutation explainer is
+                # stochastic. Seed the isolated test before each explanation,
+                # after warm-up, so both versions use the same permutation draws.
+                np.random.seed(42)
                 t = perf_counter()
                 response = client.post("/predict", headers=headers, json=sample)
                 assert response.status_code == 200, response.text
